@@ -17,18 +17,13 @@ struct AreasView: View {
                                 .fill(area.accent)
                                 .frame(width: 14, height: 14)
                             Text(area.name)
-                                .font(.system(size: 15, weight: .semibold))
-                            if area.isRoutine {
-                                Text("ROUTINE")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .kerning(0.6)
-                                    .foregroundStyle(Brand.sub)
-                            }
+                                .font(Typo.title(15))
+                            // "Off" is reserved for the rest-day state (R10).
                             if !area.isActive {
-                                Text("OFF")
-                                    .font(.system(size: 10, weight: .bold))
+                                Text("INACTIVE")
+                                    .font(Typo.label(10))
                                     .kerning(0.6)
-                                    .foregroundStyle(Brand.sub)
+                                    .foregroundStyle(Brand.textMuted)
                             }
                         }
                     }
@@ -36,7 +31,7 @@ struct AreasView: View {
                 .onMove(perform: move)
             }
             .scrollContentBackground(.hidden)
-            .background(Brand.pebble)
+            .background(Brand.bg)
             .navigationTitle("Areas")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Area.self) { area in

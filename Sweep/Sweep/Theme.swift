@@ -39,12 +39,6 @@ enum Brand {
         static let lg: CGFloat = 16
         static let xl: CGFloat = 32
     }
-
-    // V1 bridging aliases — keep the V1 views compiling dark until U3–U5 rewrite them. Deleted then.
-    static let pebble = bg
-    static let ink = text
-    static let sub = textSecondary
-    static let clam = surface
 }
 
 // Brand typography. PostScript names read off the bundled files — registration failure
@@ -66,8 +60,6 @@ enum Typo {
     }
 
     static func heading(_ size: CGFloat) -> Font { custom(headingFace, size, fallbackWeight: .heavy) }
-    // V1 bridging alias — deleted once U3–U5 land.
-    static func display(_ size: CGFloat, weight: Font.Weight = .heavy) -> Font { custom(headingFace, size, fallbackWeight: weight) }
     static func title(_ size: CGFloat) -> Font { custom(titleFace, size, fallbackWeight: .bold) }
     static func body(_ size: CGFloat) -> Font { custom(bodyFace, size, fallbackWeight: .regular) }
     static func label(_ size: CGFloat) -> Font { custom(labelFace, size, fallbackWeight: .medium) }
