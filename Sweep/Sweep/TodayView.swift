@@ -5,7 +5,9 @@ struct TodayView: View {
     let dayKey: String
     @Environment(\.modelContext) private var context
     @Query(sort: \Area.sortOrder) private var areas: [Area]
-    @Query private var entries: [DayEntry]
+    @Query private var habits: [Habit]
+    @Query private var habitDays: [HabitDay]
+    @Query private var areaDays: [AreaDay]
     @Query private var scores: [DayScore]
 
     @State private var selection = 0
@@ -19,54 +21,30 @@ struct TodayView: View {
 
     private var viewDate: Date { planningTomorrow ? DateKey.tomorrowDate : .now }
 
-    private func entry(for area: Area) -> DayEntry? {
-        entries.first { $0.dateKey == viewKey && $0.areaID == area.id }
-    }
-
-    private var progress: (done: Int, total: Int) {
-        var done = 0, total = 0
-        if planningTomorrow {
-            // Planning view: count filled slots in standard areas. The routine
-            // page pre-fills itself, so it has nothing to plan.
-            for area in activeAreas where !area.isRoutine {
-                guard let e = entry(for: area), !e.skipped else { continue }
-                total += 3
-                done += Slot.allCases.filter { !e.task(for: $0).trimmed.isEmpty }.count
-            }
-        } else {
-            for area in activeAreas {
-                guard let e = entry(for: area), !e.skipped else { continue }
-                if area.isRoutine {
-                    total += area.routineTasks.count
-                    done += e.routineDoneCount
-                } else {
-                    total += 3
-                    done += e.doneCount
-                }
-            }
-        }
-        return (done, total)
-    }
-
     private var totals: (ones: Int, zeros: Int) {
         (scores.filter { $0.value == 1 }.count, scores.filter { $0.value == 0 }.count)
     }
 
-    /// Dice page unlocks when at least one non-skipped active area exists today
-    /// and every non-skipped active area is complete — mirrors the perfect-day
-    /// test in Planner.scorePastDays.
-    private var diceUnlocked: Bool {
-        var trackedCount = 0
-        for area in activeAreas {
-            guard let e = entry(for: area), !e.skipped else { continue }
-            trackedCount += 1
-            if area.isRoutine {
-                if !e.isRoutineComplete(taskCount: area.routineTasks.count) { return false }
-            } else {
-                if !e.isComplete { return false }
-            }
+    // MARK: - Eligibility (R5): active, not off that day, has habits
+
+    private func habits(of area: Area) -> [Habit] {
+        habits.filter { $0.areaID == area.id }
+    }
+
+    private func isSkipped(_ area: Area) -> Bool {
+        areaDays.first { $0.dateKey == viewKey && $0.areaID == area.id }?.skipped ?? false
+    }
+
+    private var eligibleAreas: [Area] {
+        activeAreas.filter { !isSkipped($0) && !habits(of: $0).isEmpty }
+    }
+
+    private func isComplete(_ area: Area) -> Bool {
+        let areaHabits = habits(of: area)
+        guard !areaHabits.isEmpty else { return false }
+        return areaHabits.allSatisfy { habit in
+            habitDays.first { $0.dateKey == viewKey && $0.habitID == habit.id }?.done ?? false
         }
-        return trackedCount > 0
     }
 
     var body: some View {
@@ -80,54 +58,70 @@ struct TodayView: View {
                 pager
             }
         }
-        .background(Brand.pebble.ignoresSafeArea())
+        .background(Brand.bg.ignoresSafeArea())
         .sheet(isPresented: $showAreas) { AreasView() }
         .sheet(item: $editArea) { area in
             NavigationStack { AreaEditView(area: area) }
         }
     }
 
+    // MARK: - Header with per-area meter (R7)
+
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(viewDate, format: .dateTime.weekday(.wide).month(.wide).day())
-                    .font(Typo.display(17, weight: .bold))
-                    .foregroundStyle(Brand.ink)
+                    .font(Typo.heading(17))
+                    .foregroundStyle(Brand.text)
                 Spacer()
                 Button {
                     showAreas = true
                 } label: {
                     Image(systemName: "gearshape")
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(Brand.ink)
+                        .foregroundStyle(Brand.text)
                         .frame(width: 34, height: 34)
-                        .background(Circle().fill(.white))
-                        .overlay(Circle().stroke(Brand.ink, lineWidth: 1))
+                        .background(Circle().fill(Brand.surface))
+                        .overlay(Circle().stroke(Brand.borderStrong, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Manage areas")
             }
+            if !eligibleAreas.isEmpty {
+                meter
+            }
             HStack(spacing: 8) {
-                Text(planningTomorrow
-                     ? "\(progress.done) of \(progress.total) planned"
-                     : "\(progress.done) of \(progress.total) done")
-                    .foregroundStyle(Brand.sub)
-                Text("·").foregroundStyle(Brand.sub.opacity(0.5))
+                Text("DAY")
+                    .font(Typo.label(11))
+                    .kerning(Typo.labelTracking)
+                    .foregroundStyle(Brand.textMuted)
                 Text("1s: \(totals.ones) · 0s: \(totals.zeros)")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Brand.ink)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Brand.text)
                 Spacer()
                 dayToggle
             }
-            .font(.system(size: 13))
             .monospacedDigit()
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 10)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Brand.ink.opacity(0.15)).frame(height: 1)
+            Rectangle().fill(Brand.border).frame(height: 1)
         }
+    }
+
+    // One hard-bordered segment per eligible area, ember-filled when complete.
+    private var meter: some View {
+        HStack(spacing: 5) {
+            ForEach(eligibleAreas, id: \.id) { area in
+                Rectangle()
+                    .fill(isComplete(area) ? Brand.ember : Color.clear)
+                    .frame(height: 10)
+                    .overlay(Rectangle().stroke(Brand.borderStrong, lineWidth: 1.5))
+            }
+        }
+        .animation(.spring(duration: 0.3), value: eligibleAreas.map(isComplete))
     }
 
     private var dayToggle: some View {
@@ -135,25 +129,25 @@ struct TodayView: View {
             dayToggleButton("Today", isOn: !planningTomorrow) { setPlanning(false) }
             dayToggleButton("Tomorrow", isOn: planningTomorrow) { setPlanning(true) }
         }
-        .background(RoundedRectangle(cornerRadius: 9).fill(.white))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Brand.ink, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 9).fill(Brand.surface))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Brand.borderStrong, lineWidth: 1))
     }
 
     private func dayToggleButton(_ label: String, isOn: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(isOn ? Brand.pebble : Brand.sub)
+                .font(Typo.label(11))
+                .foregroundStyle(isOn ? Brand.onAccent : Brand.textSecondary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(isOn ? Brand.ink : .clear))
+                .background(RoundedRectangle(cornerRadius: 8).fill(isOn ? Brand.text : .clear))
         }
         .buttonStyle(.plain)
     }
 
     private func setPlanning(_ planning: Bool) {
         if planning {
-            Planner.ensureEntries(forDay: DateKey.tomorrow, context: context)
+            Planner.ensureDay(DateKey.tomorrow, context: context)
         }
         planningTomorrow = planning
     }
@@ -161,24 +155,14 @@ struct TodayView: View {
     private var pager: some View {
         TabView(selection: $selection) {
             ForEach(Array(activeAreas.enumerated()), id: \.element.id) { index, area in
-                Group {
-                    if let e = entry(for: area) {
-                        AreaPageView(
-                            entry: e,
-                            area: area,
-                            planning: planningTomorrow,
-                            onEditArea: { editArea = area }
-                        )
-                        .id(e.persistentModelID)
-                    } else {
-                        Color.clear
-                    }
-                }
+                AreaPageView(
+                    area: area,
+                    dayKey: viewKey,
+                    planning: planningTomorrow,
+                    onEditArea: { editArea = area }
+                )
+                .id(area.id)
                 .tag(index)
-            }
-            if !planningTomorrow {
-                DicePageView(dayKey: dayKey, unlocked: diceUnlocked)
-                    .tag(activeAreas.count)
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .always))
@@ -191,19 +175,19 @@ struct TodayView: View {
         VStack(spacing: 24) {
             Spacer()
             Text("Add an area — a part of life you want daily motion on.")
-                .font(Typo.display(22, weight: .bold))
-                .foregroundStyle(Brand.ink)
+                .font(Typo.heading(22))
+                .foregroundStyle(Brand.text)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 36)
             Button {
                 showAreas = true
             } label: {
                 Text("Add Area")
-                    .font(Typo.display(15, weight: .heavy))
-                    .foregroundStyle(Brand.pebble)
+                    .font(Typo.heading(15))
+                    .foregroundStyle(Brand.onAccent)
                     .padding(.horizontal, 26)
                     .padding(.vertical, 14)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(Brand.ink))
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Brand.ember))
             }
             .buttonStyle(.plain)
             Spacer()
@@ -215,8 +199,8 @@ struct TodayView: View {
         VStack {
             Spacer()
             Text("All areas are inactive. Turn one on in Areas.")
-                .font(.system(size: 15))
-                .foregroundStyle(Brand.sub)
+                .font(Typo.body(15))
+                .foregroundStyle(Brand.textSecondary)
             Spacer()
         }
     }
