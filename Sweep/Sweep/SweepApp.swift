@@ -7,20 +7,21 @@ struct SweepApp: App {
     let container: ModelContainer
 
     init() {
+        Typo.registerFonts()
         do {
             container = try ModelContainer(for: Area.self, DayEntry.self, DayScore.self, DiceConfig.self, DiceRoll.self)
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
-        UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(Brand.ink)
-        UIPageControl.appearance().pageIndicatorTintColor = UIColor(Brand.ink).withAlphaComponent(0.25)
+        UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(Brand.text)
+        UIPageControl.appearance().pageIndicatorTintColor = UIColor(Brand.text).withAlphaComponent(0.25)
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .preferredColorScheme(.light)
-                .tint(Brand.ink)
+                .preferredColorScheme(.dark)
+                .tint(Brand.ember)
         }
         .modelContainer(container)
     }
