@@ -8,8 +8,6 @@ enum Planner {
         ensureDay(DateKey.today, context: context)
     }
 
-    /// Creates missing AreaDay/HabitDay rows for active areas on `dayKey`
-    /// (today always; tomorrow when the toggle is first used).
     static func ensureDay(_ dayKey: String, context: ModelContext) {
         let areas = fetchAll(Area.self, context: context)
         let habits = fetchAll(Habit.self, context: context)
@@ -29,14 +27,12 @@ enum Planner {
         try? context.save()
     }
 
-    // MARK: - Rollover scoring (KTD7)
+    // MARK: - Rollover scoring
 
-    /// Walks every calendar day from the day after the last scored DayScore
-    /// (bounded below by the store's earliest day row) through yesterday, and
-    /// materializes AreaDay.score + DayScore. A day the app was never opened on
-    /// has no rows but is still visited: a habit with no HabitDay row counts as
-    /// not done, an area with no AreaDay row as not skipped, so an unopened day
-    /// with eligible areas scores 0 (R5) — never a vacuous 1 over zero rows.
+    /// A day the app was never opened on must still score: a missing HabitDay
+    /// counts as not done and a missing AreaDay as not skipped, so an unopened
+    /// day with eligible areas scores 0 — never a vacuous 1 over zero rows.
+    /// Nothing enforces this rule; the project has no test target.
     static func scorePastDays(context: ModelContext) {
         let today = DateKey.today
         let areas = fetchAll(Area.self, context: context)
@@ -45,7 +41,6 @@ enum Planner {
         let areaDays = fetchAll(AreaDay.self, context: context)
         let habitDays = fetchAll(HabitDay.self, context: context)
 
-        // Lower bound: the day after the last scored day, else the earliest day row.
         var startKey: String?
         if let lastScored = scores.map(\.dateKey).max() {
             startKey = DateKey.next(after: lastScored)
@@ -67,13 +62,13 @@ enum Planner {
             for area in areas where area.isActive {
                 let areaHabits = habitsByArea[area.id] ?? []
                 let row = dayAreaRows.first(where: { $0.areaID == area.id })
-                let skipped = row?.skipped ?? false // missing row = not skipped
+                let skipped = row?.skipped ?? false
                 let eligible = !skipped && !areaHabits.isEmpty
                 guard eligible else { continue }
                 anyEligible = true
 
                 let complete = areaHabits.allSatisfy { habit in
-                    dayHabitRows.first(where: { $0.habitID == habit.id })?.done ?? false // missing row = not done
+                    dayHabitRows.first(where: { $0.habitID == habit.id })?.done ?? false
                 }
                 if !complete { allEligibleComplete = false }
 
@@ -95,26 +90,24 @@ enum Planner {
         try? context.save()
     }
 
-    // MARK: - Totals
+    // MARK: - Habit creation
 
-    /// Day-level running totals from materialized DayScore rows (untracked days excluded).
-    static func dayTotals(context: ModelContext) -> (ones: Int, zeros: Int) {
-        let scores = fetchAll(DayScore.self, context: context)
-        return (scores.filter { $0.value == 1 }.count, scores.filter { $0.value == 0 }.count)
-    }
-
-    /// Area-level running totals from materialized AreaDay.score rows (R6).
-    static func areaTotals(areaID: UUID, context: ModelContext) -> (ones: Int, zeros: Int) {
-        let rows = fetchAll(AreaDay.self, context: context).filter { $0.areaID == areaID }
-        return (rows.filter { $0.score == 1 }.count, rows.filter { $0.score == 0 }.count)
+    /// Returns false (and inserts nothing) for an empty name or a full area.
+    @discardableResult
+    static func addHabit(named name: String, to area: Area, existing: [Habit], context: ModelContext) -> Bool {
+        let trimmed = name.trimmed
+        guard !trimmed.isEmpty, existing.count < Habit.maxPerArea else { return false }
+        let habit = Habit(areaID: area.id, name: trimmed, sortOrder: (existing.map(\.sortOrder).max() ?? -1) + 1)
+        context.insert(habit)
+        try? context.save()
+        ensureToday(context: context)
+        return true
     }
 
     // MARK: - Removal
 
-    /// Deactivating or deleting an area removes its unscored rows from today
-    /// onward (including a planned tomorrow) so the area stops counting; past
-    /// days stay exactly as scored. Never called for the Off-today rest-day
-    /// flag, whose AreaDay row must survive to carry `skipped` (R10/AE2).
+    /// Never called for the Off-today rest-day flag, whose AreaDay row must
+    /// survive to carry `skipped`.
     static func removeDay(for area: Area, context: ModelContext) {
         let today = DateKey.today
         let habitIDs = Set(fetchAll(Habit.self, context: context).filter { $0.areaID == area.id }.map(\.id))
@@ -127,14 +120,21 @@ enum Planner {
         try? context.save()
     }
 
-    /// Deleting a habit removes the habit and its rows from today onward; past
-    /// HabitDay rows stay (scores are materialized and history is kept).
     static func delete(habit: Habit, context: ModelContext) {
         let today = DateKey.today
         for row in fetchAll(HabitDay.self, context: context) where row.dateKey >= today && row.habitID == habit.id {
             context.delete(row)
         }
         context.delete(habit)
+        try? context.save()
+    }
+
+    static func delete(area: Area, habits: [Habit], context: ModelContext) {
+        removeDay(for: area, context: context)
+        for habit in habits {
+            context.delete(habit)
+        }
+        context.delete(area)
         try? context.save()
     }
 

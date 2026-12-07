@@ -16,8 +16,10 @@ struct AreaPageView: View {
     @FocusState private var addFieldFocused: Bool
 
     private var habits: [Habit] {
-        allHabits.filter { $0.areaID == area.id }.sorted { $0.sortOrder < $1.sortOrder }
+        allHabits.ordered(for: area.id)
     }
+
+    private let cardShape = RoundedRectangle(cornerRadius: Brand.Radius.lg)
 
     private var areaDay: AreaDay? {
         allAreaDays.first { $0.dateKey == dayKey && $0.areaID == area.id }
@@ -40,7 +42,7 @@ struct AreaPageView: View {
                     .opacity(skipped ? 0.45 : 1)
                     .overlay {
                         if skipped {
-                            Hatch().clipShape(RoundedRectangle(cornerRadius: Brand.Radius.lg))
+                            Hatch().clipShape(cardShape)
                                 .allowsHitTesting(false)
                         }
                     }
@@ -111,39 +113,37 @@ struct AreaPageView: View {
         )
     }
 
-    // MARK: - Habit card (KTD3: plain List + both-edge swipeActions inside the paging TabView)
+    // MARK: - Habit card
 
     private var habitCard: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: Brand.Radius.lg)
+            cardShape
                 .fill(.black)
                 .offset(x: 4, y: 4)
             VStack(spacing: 0) {
                 if !habits.isEmpty {
                     pipsHeader
                 }
-                ForEach(Array(habits.enumerated()), id: \.element.id) { index, habit in
+                ForEach(habits, id: \.id) { habit in
                     HabitRow(
                         habit: habit,
                         day: habitDay(for: habit),
                         planning: planning,
                         accent: area.accent,
-                        showsTopLine: index > 0 || !habits.isEmpty,
                         onToggle: { toggleDone(habit) },
                         onNoteCommit: { note in setNote(note, for: habit) }
                     )
                 }
-                if habits.count < 3 {
+                if habits.count < Habit.maxPerArea {
                     addHabitRow
                 }
             }
-            .background(RoundedRectangle(cornerRadius: Brand.Radius.lg).fill(Brand.surface))
-            .clipShape(RoundedRectangle(cornerRadius: Brand.Radius.lg))
-            .overlay(RoundedRectangle(cornerRadius: Brand.Radius.lg).stroke(Brand.borderStrong, lineWidth: 1.5))
+            .background(cardShape.fill(Brand.surface))
+            .clipShape(cardShape)
+            .overlay(cardShape.stroke(Brand.borderStrong, lineWidth: 1.5))
         }
     }
 
-    // One pip per habit, ember-filled when done (R7) — replaces V1's "x of y" text.
     private var pipsHeader: some View {
         HStack(spacing: 7) {
             ForEach(habits, id: \.id) { habit in
@@ -160,8 +160,6 @@ struct AreaPageView: View {
         .padding(.bottom, 4)
     }
 
-    // Appears in both Today and Tomorrow views (R9 removes only completion
-    // controls); a habit added in either view exists on every day per R2.
     private var addHabitRow: some View {
         HStack(spacing: 12) {
             Image(systemName: "plus")
@@ -230,18 +228,18 @@ struct AreaPageView: View {
         return row
     }
 
+    private func ensureAreaDay() -> AreaDay {
+        if let existing = areaDay { return existing }
+        let row = AreaDay(dateKey: dayKey, areaID: area.id)
+        context.insert(row)
+        return row
+    }
+
     private var skippedBinding: Binding<Bool> {
         Binding(
             get: { skipped },
             set: { newValue in
-                let row: AreaDay
-                if let existing = areaDay {
-                    row = existing
-                } else {
-                    row = AreaDay(dateKey: dayKey, areaID: area.id)
-                    context.insert(row)
-                }
-                row.skipped = newValue
+                ensureAreaDay().skipped = newValue
                 try? context.save()
             }
         )
@@ -262,15 +260,10 @@ struct AreaPageView: View {
     }
 
     private func commitNewHabit() {
-        let name = addingName.trimmed
+        let name = addingName
         addingName = ""
         addFieldFocused = false
-        guard !name.isEmpty, habits.count < 3 else { return } // empty name rejected silently (R1)
-        let habit = Habit(areaID: area.id, name: name, sortOrder: (habits.map(\.sortOrder).max() ?? -1) + 1)
-        context.insert(habit)
-        try? context.save()
-        // The habit exists on every day (R2): materialize today's row, and this view's day too.
-        Planner.ensureDay(DateKey.today, context: context)
+        guard Planner.addHabit(named: name, to: area, existing: habits, context: context) else { return }
         if dayKey != DateKey.today {
             Planner.ensureDay(dayKey, context: context)
         }
@@ -284,7 +277,6 @@ struct HabitRow: View {
     let day: HabitDay?
     var planning: Bool = false
     let accent: Color
-    var showsTopLine: Bool = true
     let onToggle: () -> Void
     let onNoteCommit: (String) -> Void
 
@@ -299,9 +291,7 @@ struct HabitRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if showsTopLine {
-                Rectangle().fill(Brand.border).frame(height: 1)
-            }
+            Rectangle().fill(Brand.border).frame(height: 1)
             ZStack {
                 dragBackdrop
                 HStack(spacing: 14) {
@@ -328,26 +318,23 @@ struct HabitRow: View {
             .clipped()
         }
         .contentShape(Rectangle())
-        // Swipe either direction completes / un-completes (R8). A plain gesture
+        // Swipe either direction completes / un-completes. A plain gesture
         // beats the pager's ancestor-level drag by depth, while the row's own
         // buttons (checkbox, note) keep precedence for taps; high priority here
         // would starve them.
         .gesture(completionDrag, including: planning ? .subviews : .all)
     }
 
-    // Same action both directions (R8): a drag past the threshold toggles done.
     private var completionDrag: some Gesture {
         DragGesture(minimumDistance: 25)
             .onChanged { value in
-                guard !planning, !noteFocused else { return }
-                let h = value.translation.width
-                guard abs(h) > abs(value.translation.height) else { return }
-                dragOffset = max(min(h, 150), -150)
+                guard !planning, !noteFocused, value.isHorizontal else { return }
+                dragOffset = max(min(value.translation.width, 150), -150)
             }
             .onEnded { value in
                 let shouldToggle = !planning && !noteFocused
                     && abs(value.translation.width) >= commitDistance
-                    && abs(value.translation.width) > abs(value.translation.height)
+                    && value.isHorizontal
                 withAnimation(.spring(duration: 0.3)) { dragOffset = 0 }
                 if shouldToggle { onToggle() }
             }
@@ -411,7 +398,9 @@ struct HabitRow: View {
     }
 
     private func commitNote() {
-        onNoteCommit(noteDraft)
+        if noteDraft.trimmed != note {
+            onNoteCommit(noteDraft)
+        }
         noteFocused = false
     }
 }

@@ -18,7 +18,7 @@ struct AreasView: View {
                                 .frame(width: 14, height: 14)
                             Text(area.name)
                                 .font(Typo.title(15))
-                            // "Off" is reserved for the rest-day state (R10).
+                            // "Off" is reserved for the rest-day state.
                             if !area.isActive {
                                 Text("INACTIVE")
                                     .font(Typo.label(10))

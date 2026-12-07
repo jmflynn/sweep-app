@@ -26,7 +26,7 @@ struct TodayView: View {
         (scores.filter { $0.value == 1 }.count, scores.filter { $0.value == 0 }.count)
     }
 
-    // MARK: - Eligibility (R5): active, not off that day, has habits
+    // MARK: - Eligibility: active, not off that day, has habits
 
     private func habits(of area: Area) -> [Habit] {
         habits.filter { $0.areaID == area.id }
@@ -43,8 +43,9 @@ struct TodayView: View {
     private func isComplete(_ area: Area) -> Bool {
         let areaHabits = habits(of: area)
         guard !areaHabits.isEmpty else { return false }
+        let key = viewKey
         return areaHabits.allSatisfy { habit in
-            habitDays.first { $0.dateKey == viewKey && $0.habitID == habit.id }?.done ?? false
+            habitDays.first { $0.dateKey == key && $0.habitID == habit.id }?.done ?? false
         }
     }
 
@@ -66,7 +67,7 @@ struct TodayView: View {
         }
     }
 
-    // MARK: - Header with per-area meter (R7)
+    // MARK: - Header
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -112,7 +113,6 @@ struct TodayView: View {
         }
     }
 
-    // One hard-bordered segment per eligible area, ember-filled when complete.
     private var meter: some View {
         HStack(spacing: 5) {
             ForEach(eligibleAreas, id: \.id) { area in
@@ -153,11 +153,11 @@ struct TodayView: View {
         planningTomorrow = planning
     }
 
-    // Custom pager (KTD3 arbitration): the native page TabView claims every
-    // horizontal drag before the rows' completion drag can run, in every
-    // configuration tried. With a plain HStack pager and a SwiftUI drag here,
-    // the rows' own drag sits deeper in the hierarchy and wins on rows; this
-    // one pages everywhere else.
+    // Custom pager: the native page TabView claims every horizontal drag
+    // before the rows' completion drag can run, in every configuration tried.
+    // With a plain HStack pager and a SwiftUI drag here, the rows' own drag
+    // sits deeper in the hierarchy and wins on rows; this one pages
+    // everywhere else.
     private var pager: some View {
         GeometryReader { geo in
             let width = geo.size.width
@@ -187,8 +187,8 @@ struct TodayView: View {
     private func pageDrag(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 20)
             .onChanged { value in
+                guard value.isHorizontal else { return }
                 let w = value.translation.width
-                guard abs(w) > abs(value.translation.height) else { return }
                 let atStart = selection == 0 && w > 0
                 let atEnd = selection == activeAreas.count - 1 && w < 0
                 pageDragOffset = (atStart || atEnd) ? w * 0.3 : w
@@ -196,7 +196,7 @@ struct TodayView: View {
             .onEnded { value in
                 let w = value.translation.width
                 var newSelection = selection
-                if abs(w) > abs(value.translation.height), abs(w) > width * 0.22 {
+                if value.isHorizontal, abs(w) > width * 0.22 {
                     if w < 0 {
                         newSelection = min(selection + 1, activeAreas.count - 1)
                     } else {
@@ -254,4 +254,8 @@ struct TodayView: View {
             Spacer()
         }
     }
+}
+
+extension DragGesture.Value {
+    var isHorizontal: Bool { abs(translation.width) > abs(translation.height) }
 }

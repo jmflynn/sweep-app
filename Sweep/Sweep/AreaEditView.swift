@@ -10,7 +10,7 @@ struct AreaEditView: View {
     @State private var habitDraft = ""
 
     private var habits: [Habit] {
-        allHabits.filter { $0.areaID == area.id }.sorted { $0.sortOrder < $1.sortOrder }
+        allHabits.ordered(for: area.id)
     }
 
     var body: some View {
@@ -48,7 +48,7 @@ struct AreaEditView: View {
                 }
                 .onDelete(perform: deleteHabits)
                 .onMove(perform: moveHabits)
-                if habits.count < 3 {
+                if habits.count < Habit.maxPerArea {
                     HStack {
                         TextField("Add a habit", text: $habitDraft)
                             .font(.system(size: 14))
@@ -111,13 +111,9 @@ struct AreaEditView: View {
     }
 
     private func addHabit() {
-        let name = habitDraft.trimmed
-        guard !name.isEmpty, habits.count < 3 else { return }
-        let habit = Habit(areaID: area.id, name: name, sortOrder: (habits.map(\.sortOrder).max() ?? -1) + 1)
-        context.insert(habit)
-        try? context.save()
-        Planner.ensureToday(context: context)
-        habitDraft = ""
+        if Planner.addHabit(named: habitDraft, to: area, existing: habits, context: context) {
+            habitDraft = ""
+        }
     }
 
     private func deleteHabits(at offsets: IndexSet) {
@@ -137,12 +133,7 @@ struct AreaEditView: View {
     }
 
     private func deleteArea() {
-        Planner.removeDay(for: area, context: context)
-        for habit in habits {
-            context.delete(habit)
-        }
-        context.delete(area)
-        try? context.save()
+        Planner.delete(area: area, habits: habits, context: context)
         dismiss()
     }
 }

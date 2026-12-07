@@ -1,10 +1,4 @@
-// Generates AppIcon1024.png for Sweep V2 (R13): midnight ground, hard-offset
-// ivory tile, single ember check — the die is gone.
-//
-// Run from the repo root:
-//   swift Sweep/scripts/generate-app-icon.swift
-//
-// Writes Sweep/Sweep/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png.
+// Regenerates Assets.xcassets/AppIcon.appiconset/AppIcon1024.png: run `swift` on this file.
 
 import AppKit
 import CoreGraphics
@@ -19,9 +13,9 @@ func color(_ hex: UInt32) -> CGColor {
     )
 }
 
-let midnight = color(0x171D1A) // Brand.bg
-let ivory = color(0xF2E9E4)    // Brand.text
-let ember = color(0xD1604D)    // Brand.ember
+let midnight = color(0x171D1A)
+let ivory = color(0xF2E9E4)
+let ember = color(0xD1604D)
 let black = CGColor(red: 0, green: 0, blue: 0, alpha: 1)
 
 let size = 1024
@@ -34,12 +28,9 @@ guard let ctx = CGContext(
     fatalError("could not create bitmap context")
 }
 
-// Ground.
 ctx.setFillColor(midnight)
 ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
 
-// Hard-offset tile: black slab shifted down-right, ivory tile on top —
-// the same offset-shadow language as the habit cards.
 let tile = CGRect(x: 212, y: 232, width: 600, height: 600)
 let shadowOffset: CGFloat = 40 // +x right, -y down (CG origin is bottom-left)
 let corner: CGFloat = 96
@@ -53,7 +44,6 @@ ctx.setFillColor(ivory)
 ctx.addPath(CGPath(roundedRect: tile, cornerWidth: corner, cornerHeight: corner, transform: nil))
 ctx.fillPath()
 
-// Single ember mark: one thick check stroke, square-cut for the brutalist read.
 let check = CGMutablePath()
 check.move(to: CGPoint(x: 362, y: 548))
 check.addLine(to: CGPoint(x: 486, y: 424))
@@ -71,6 +61,9 @@ guard let png = rep.representation(using: .png, properties: [:]) else {
     fatalError("could not encode PNG")
 }
 
-let out = URL(fileURLWithPath: "Sweep/Sweep/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png")
+let out = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent() // scripts/
+    .deletingLastPathComponent() // Sweep/ (the xcodeproj folder)
+    .appendingPathComponent("Sweep/Assets.xcassets/AppIcon.appiconset/AppIcon1024.png")
 try png.write(to: out)
 print("wrote \(out.path) (\(png.count) bytes)")

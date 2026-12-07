@@ -22,10 +22,10 @@ final class Area {
     var accent: Color { Color(hex: colorHex) }
 }
 
-// A habit is created once and appears identically every day (R2). Cap of 3 per
-// area is enforced at the UI layer, not here.
 @Model
 final class Habit {
+    static let maxPerArea = 3
+
     var id: UUID = UUID()
     var areaID: UUID = UUID()
     var name: String = ""
@@ -39,7 +39,6 @@ final class Habit {
     }
 }
 
-// One row per habit per day: the check-off plus the day's free-text note (R4).
 @Model
 final class HabitDay {
     var dateKey: String = ""
@@ -53,14 +52,12 @@ final class HabitDay {
     }
 }
 
-// One row per area per day: the rest-day flag and the materialized area score
-// (nil until the day rolls over and scorePastDays writes it).
 @Model
 final class AreaDay {
     var dateKey: String = ""
     var areaID: UUID = UUID()
     var skipped: Bool = false
-    var score: Int?
+    var score: Int? // nil until the day rolls over and scorePastDays writes it
 
     init(dateKey: String, areaID: UUID) {
         self.dateKey = dateKey
@@ -104,7 +101,6 @@ enum DateKey {
         formatter.date(from: key)
     }
 
-    /// The day after `key`, or nil when `key` does not parse.
     static func next(after key: String) -> String? {
         guard let date = date(from: key),
               let next = Calendar.current.date(byAdding: .day, value: 1, to: date) else { return nil }
@@ -114,4 +110,10 @@ enum DateKey {
 
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+extension Array where Element == Habit {
+    func ordered(for areaID: UUID) -> [Habit] {
+        filter { $0.areaID == areaID }.sorted { $0.sortOrder < $1.sortOrder }
+    }
 }
