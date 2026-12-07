@@ -128,10 +128,11 @@ struct AreaPageView: View {
                     HabitRow(
                         habit: habit,
                         day: habitDay(for: habit),
+                        dayKey: dayKey,
                         planning: planning,
                         accent: area.accent,
                         onToggle: { toggleDone(habit) },
-                        onNoteCommit: { note in setNote(note, for: habit) }
+                        onNoteCommit: { note, dateKey in setNote(note, for: habit, dateKey: dateKey) }
                     )
                 }
                 if habits.count < Habit.maxPerArea {
@@ -221,9 +222,11 @@ struct AreaPageView: View {
         allHabitDays.first { $0.dateKey == dayKey && $0.habitID == habit.id }
     }
 
-    private func ensureHabitDay(for habit: Habit) -> HabitDay {
-        if let existing = habitDay(for: habit) { return existing }
-        let row = HabitDay(dateKey: dayKey, habitID: habit.id)
+    private func ensureHabitDay(for habit: Habit, dateKey: String) -> HabitDay {
+        if let existing = allHabitDays.first(where: { $0.dateKey == dateKey && $0.habitID == habit.id }) {
+            return existing
+        }
+        let row = HabitDay(dateKey: dateKey, habitID: habit.id)
         context.insert(row)
         return row
     }
@@ -247,14 +250,17 @@ struct AreaPageView: View {
 
     private func toggleDone(_ habit: Habit) {
         guard !planning else { return }
-        let row = ensureHabitDay(for: habit)
+        let row = ensureHabitDay(for: habit, dateKey: dayKey)
         row.done.toggle()
         try? context.save()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
-    private func setNote(_ note: String, for habit: Habit) {
-        let row = ensureHabitDay(for: habit)
+    // The row names the day the note was typed under: committing against the
+    // parent's current dayKey would land a draft on the wrong day whenever the
+    // Today/Tomorrow toggle or the midnight refresh changes it mid-edit.
+    private func setNote(_ note: String, for habit: Habit, dateKey: String) {
+        let row = ensureHabitDay(for: habit, dateKey: dateKey)
         row.note = note.trimmed
         try? context.save()
     }
@@ -275,13 +281,15 @@ struct AreaPageView: View {
 struct HabitRow: View {
     let habit: Habit
     let day: HabitDay?
+    let dayKey: String
     var planning: Bool = false
     let accent: Color
     let onToggle: () -> Void
-    let onNoteCommit: (String) -> Void
+    let onNoteCommit: (String, String) -> Void // (note, dateKey it was typed under)
 
     @State private var noteDraft = ""
-    @State private var dragOffset: CGFloat = 0
+    @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.3)))
+    private var dragOffset: CGFloat = 0
     @FocusState private var noteFocused: Bool
 
     private var done: Bool { day?.done ?? false }
@@ -325,17 +333,18 @@ struct HabitRow: View {
         .gesture(completionDrag, including: planning ? .subviews : .all)
     }
 
+    // @GestureState so a cancelled drag (alert, system gesture, scroll
+    // takeover) springs back instead of leaving the row stuck offset.
     private var completionDrag: some Gesture {
         DragGesture(minimumDistance: 25)
-            .onChanged { value in
+            .updating($dragOffset) { value, offset, _ in
                 guard !planning, !noteFocused, value.isHorizontal else { return }
-                dragOffset = max(min(value.translation.width, 150), -150)
+                offset = max(min(value.translation.width, 150), -150)
             }
             .onEnded { value in
                 let shouldToggle = !planning && !noteFocused
                     && abs(value.translation.width) >= commitDistance
                     && value.isHorizontal
-                withAnimation(.spring(duration: 0.3)) { dragOffset = 0 }
                 if shouldToggle { onToggle() }
             }
     }
@@ -377,6 +386,14 @@ struct HabitRow: View {
         .onChange(of: note) { _, newValue in
             if !noteFocused { noteDraft = newValue }
         }
+        // The row survives a day switch (identity is habit.id), so a focused
+        // draft must be flushed to the day it was typed under, then resynced.
+        .onChange(of: dayKey) { oldKey, _ in
+            if noteFocused {
+                onNoteCommit(noteDraft, oldKey)
+            }
+            noteDraft = note
+        }
     }
 
     private var checkbox: some View {
@@ -399,7 +416,7 @@ struct HabitRow: View {
 
     private func commitNote() {
         if noteDraft.trimmed != note {
-            onNoteCommit(noteDraft)
+            onNoteCommit(noteDraft, dayKey)
         }
         noteFocused = false
     }

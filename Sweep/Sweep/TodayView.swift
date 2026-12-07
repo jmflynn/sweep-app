@@ -11,7 +11,9 @@ struct TodayView: View {
     @Query private var scores: [DayScore]
 
     @State private var selection = 0
-    @State private var pageDragOffset: CGFloat = 0
+    // @GestureState so a cancelled drag springs back instead of sticking.
+    @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.35)))
+    private var pageDragOffset: CGFloat = 0
     @State private var showAreas = false
     @State private var editArea: Area?
     @State private var planningTomorrow = false
@@ -186,12 +188,12 @@ struct TodayView: View {
 
     private func pageDrag(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 20)
-            .onChanged { value in
+            .updating($pageDragOffset) { value, offset, _ in
                 guard value.isHorizontal else { return }
                 let w = value.translation.width
                 let atStart = selection == 0 && w > 0
                 let atEnd = selection == activeAreas.count - 1 && w < 0
-                pageDragOffset = (atStart || atEnd) ? w * 0.3 : w
+                offset = (atStart || atEnd) ? w * 0.3 : w
             }
             .onEnded { value in
                 let w = value.translation.width
@@ -205,7 +207,6 @@ struct TodayView: View {
                 }
                 withAnimation(.spring(duration: 0.35)) {
                     selection = newSelection
-                    pageDragOffset = 0
                 }
             }
     }

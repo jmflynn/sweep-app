@@ -140,10 +140,33 @@ struct AreaEditView: View {
 
 private struct HabitNameRow: View {
     @Bindable var habit: Habit
+    @State private var draft = ""
+    @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("Habit", text: $habit.name)
+        TextField("Habit", text: $draft)
             .font(.system(size: 14))
+            .focused($focused)
+            .onSubmit(commit)
+            .onAppear { draft = habit.name }
+            .onChange(of: focused) { _, isFocused in
+                if !isFocused { commit() }
+            }
+            .onChange(of: habit.name) { _, newValue in
+                if !focused { draft = newValue }
+            }
+    }
+
+    // Creation forbids empty names (Planner.addHabit); rename keeps that
+    // invariant by restoring the prior name when the field is cleared.
+    private func commit() {
+        let trimmed = draft.trimmed
+        if trimmed.isEmpty {
+            draft = habit.name
+        } else {
+            habit.name = trimmed
+            draft = trimmed
+        }
     }
 }
 
@@ -151,32 +174,16 @@ private struct EditableLines: View {
     let title: String
     @Binding var lines: [String]
     let placeholder: String
-    let maxLines: Int?
-    var reorderable: Bool = false
-    var footer: String? = nil
+    let maxLines: Int
     @State private var draft = ""
 
     var body: some View {
         Section {
-            rows
-        } header: {
-            Text(title)
-        } footer: {
-            if let footer { Text(footer) }
-        }
-    }
-
-    @ViewBuilder
-    private var rows: some View {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 Text(line).font(.system(size: 14))
             }
             .onDelete { lines.remove(atOffsets: $0) }
-            .onMove { source, destination in
-                if reorderable { lines.move(fromOffsets: source, toOffset: destination) }
-            }
-            .moveDisabled(!reorderable)
-            if maxLines.map({ lines.count < $0 }) ?? true {
+            if lines.count < maxLines {
                 HStack {
                     TextField(placeholder, text: $draft)
                         .font(.system(size: 14))
@@ -187,11 +194,14 @@ private struct EditableLines: View {
                         .disabled(draft.trimmed.isEmpty)
                 }
             }
+        } header: {
+            Text(title)
+        }
     }
 
     private func add() {
         let value = draft.trimmed
-        guard !value.isEmpty, maxLines.map({ lines.count < $0 }) ?? true else { return }
+        guard !value.isEmpty, lines.count < maxLines else { return }
         lines.append(value)
         draft = ""
     }

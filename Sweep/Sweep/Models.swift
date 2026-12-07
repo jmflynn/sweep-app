@@ -77,16 +77,21 @@ final class DayScore {
 }
 
 enum DateKey {
+    // Fixed Gregorian/POSIX so keys format, parse, and sort identically
+    // whatever the device calendar or locale. The time zone is re-read on
+    // every call: a zone cached at first use survives a timezone change for
+    // the rest of the process and would keep stamping old-zone day keys.
     private static let formatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
-        f.calendar = Calendar.current
-        f.timeZone = TimeZone.current
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
         return f
     }()
 
     static func key(for date: Date = .now) -> String {
-        formatter.string(from: date)
+        formatter.timeZone = TimeZone.current
+        return formatter.string(from: date)
     }
 
     static var today: String { key() }
@@ -98,7 +103,8 @@ enum DateKey {
     static var tomorrow: String { key(for: tomorrowDate) }
 
     static func date(from key: String) -> Date? {
-        formatter.date(from: key)
+        formatter.timeZone = TimeZone.current
+        return formatter.date(from: key)
     }
 
     static func next(after key: String) -> String? {

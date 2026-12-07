@@ -41,8 +41,20 @@ enum Planner {
         let areaDays = fetchAll(AreaDay.self, context: context)
         let habitDays = fetchAll(HabitDay.self, context: context)
 
+        // Scoring only ever writes days that are over, so a DayScore or a scored
+        // AreaDay dated today or later can only come from a forward clock
+        // excursion. Purge them, and derive the walk start from past days only,
+        // or one wrong-clock launch would freeze scoring until the false date.
+        for score in scores where score.dateKey >= today {
+            context.delete(score)
+        }
+        for row in areaDays where row.dateKey >= today && row.score != nil {
+            row.score = nil
+        }
+        let pastScores = scores.filter { $0.dateKey < today }
+
         var startKey: String?
-        if let lastScored = scores.map(\.dateKey).max() {
+        if let lastScored = pastScores.map(\.dateKey).max() {
             startKey = DateKey.next(after: lastScored)
         } else {
             startKey = (areaDays.map(\.dateKey) + habitDays.map(\.dateKey)).min()
@@ -52,6 +64,7 @@ enum Planner {
         let habitsByArea = Dictionary(grouping: habits, by: \.areaID)
         let areaDaysByKey = Dictionary(grouping: areaDays, by: \.dateKey)
         let habitDaysByKey = Dictionary(grouping: habitDays, by: \.dateKey)
+        let scoresByKey = Dictionary(grouping: pastScores, by: \.dateKey)
 
         while key < today {
             let dayAreaRows = areaDaysByKey[key] ?? []
@@ -82,7 +95,11 @@ enum Planner {
             }
 
             let value = anyEligible ? (allEligibleComplete ? 1 : 0) : -1
-            context.insert(DayScore(dateKey: key, value: value))
+            if let existing = scoresByKey[key]?.first {
+                existing.value = value
+            } else {
+                context.insert(DayScore(dateKey: key, value: value))
+            }
 
             guard let next = DateKey.next(after: key) else { break }
             key = next
