@@ -1,0 +1,650 @@
+<title>Sweep</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+  :root{
+    --pebble:#EFEFEF; --ink:#161B19; --sub:#686C6B; --card:#FFFFFF; --clam:#EFE6E5;
+    --line:#161B19; --hairline:rgba(22,27,25,.22);
+    --disp:'Archivo',system-ui,sans-serif; --body:'Inter',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0; padding:0;}
+  body{
+    background:var(--pebble); color:var(--ink); font-family:var(--body);
+    font-size:16px; line-height:1.45;
+  }
+  #frame{
+    max-width:430px; margin:0 auto; min-height:100dvh; position:relative;
+    background:var(--pebble); display:flex; flex-direction:column;
+  }
+  @media(min-width:500px){
+    #frame{border-left:1px solid var(--hairline); border-right:1px solid var(--hairline);}
+  }
+  button{font-family:inherit; color:inherit; background:none; border:none; padding:0; cursor:pointer;}
+  button:focus-visible, input:focus-visible, [tabindex]:focus-visible{outline:2px solid var(--ink); outline-offset:2px;}
+  input{font-family:var(--body); color:var(--ink);}
+  .hatch{
+    background-image:repeating-linear-gradient(45deg, rgba(22,27,25,.16) 0 1.5px, transparent 1.5px 7px);
+  }
+
+  /* ---------- header ---------- */
+  header#hdr{
+    position:sticky; top:0; z-index:20; background:var(--pebble);
+    padding:14px 20px 10px; border-bottom:1px solid var(--hairline);
+  }
+  .hdr-row1{display:flex; align-items:baseline; justify-content:space-between; gap:12px;}
+  .hdr-date{font-family:var(--disp); font-weight:700; font-size:17px; letter-spacing:-.01em;}
+  .hdr-gear{width:34px;height:34px; display:flex;align-items:center;justify-content:center;
+    border:1px solid var(--line); border-radius:50%; background:var(--card); flex:none;}
+  .hdr-row2{display:flex; align-items:center; gap:10px; margin-top:6px;
+    font-size:12.5px; color:var(--sub); font-weight:500; font-variant-numeric:tabular-nums;}
+  .hdr-row2 .sep{opacity:.5;}
+  #hdrTotals{font-weight:600; color:var(--ink);}
+
+  /* ---------- pager ---------- */
+  #pager{
+    flex:1; display:flex; overflow-x:auto; scroll-snap-type:x mandatory;
+    scrollbar-width:none; overscroll-behavior-x:contain;
+  }
+  #pager::-webkit-scrollbar{display:none;}
+  .page{
+    flex:0 0 100%; scroll-snap-align:start; scroll-snap-stop:always;
+    padding:22px 20px 90px; display:flex; flex-direction:column; gap:18px; min-width:0;
+  }
+  .page.off .fade{opacity:.35;}
+  .page.off .today-card{pointer-events:none;}
+
+  .area-label{
+    font-family:var(--disp); font-weight:800; font-size:12px; letter-spacing:.14em;
+    text-transform:uppercase;
+  }
+  .bhag{
+    font-family:var(--disp); font-weight:800; letter-spacing:-.02em; line-height:1.04;
+    font-size:clamp(32px,9.4vw,42px); text-wrap:balance; margin:2px 0 0; text-align:left; width:100%;
+  }
+  .bhag.placeholder{color:var(--sub); font-weight:700; opacity:.55;}
+
+  .season-row{display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; padding-bottom:2px;}
+  .season-row::-webkit-scrollbar{display:none;}
+  .season-chip{
+    flex:none; display:flex; align-items:center; gap:8px;
+    border:1px solid var(--line); border-radius:14px; background:var(--card);
+    padding:9px 14px; font-size:13px; font-weight:500; white-space:nowrap;
+  }
+  .season-chip .dot{width:7px;height:7px;border-radius:50%; flex:none;}
+  .season-chip.ghost{color:var(--sub); border-color:var(--hairline); border-style:dashed; background:transparent;}
+
+  /* ---------- today's three card ---------- */
+  .today-card{
+    border:1.5px solid var(--line); border-radius:20px; background:var(--card);
+    box-shadow:4px 4px 0 var(--ink); overflow:hidden;
+  }
+  .today-card-title{
+    font-family:var(--disp); font-weight:800; font-size:15px; padding:16px 18px 4px;
+  }
+  .slot{
+    display:flex; align-items:center; gap:14px; padding:14px 18px; min-height:76px;
+    border-top:1px solid var(--hairline); position:relative; user-select:none; -webkit-user-select:none;
+  }
+  .slot:first-of-type{border-top:none;}
+  .slot-main{flex:1; min-width:0;}
+  .slot-cap{font-size:11px; letter-spacing:.08em; text-transform:uppercase; font-weight:600; color:var(--sub); margin-bottom:3px;}
+  .slot-text{font-size:15px; font-weight:600; line-height:1.3; overflow-wrap:break-word;}
+  .slot-text.prompt{color:var(--sub); font-weight:500; font-style:normal;}
+  .slot.done{position:relative;}
+  .slot.done::before{content:""; position:absolute; inset:0;
+    background-image:repeating-linear-gradient(45deg, rgba(22,27,25,.10) 0 1.5px, transparent 1.5px 7px); pointer-events:none;}
+  .slot.done .slot-text{color:var(--sub);}
+  .slot input.slot-edit{
+    width:100%; border:none; border-bottom:1.5px solid var(--ink); background:transparent;
+    font-size:15px; font-weight:600; padding:2px 0; outline:none;
+  }
+  .check{
+    width:30px;height:30px; border:1.5px solid var(--line); border-radius:50%;
+    flex:none; display:flex; align-items:center; justify-content:center; background:var(--card);
+    transition:background .18s ease;
+  }
+  .check svg{opacity:0; transform:scale(.4); transition:transform .18s cubic-bezier(.2,1.4,.5,1), opacity .15s;}
+  .slot.done .check{background:var(--ink);}
+  .slot.done .check svg{opacity:1; transform:scale(1);}
+  @media(prefers-reduced-motion:reduce){ .check svg, .check{transition:none;} }
+  .dice{
+    width:34px;height:34px; flex:none; border:1.5px solid var(--line); border-radius:10px;
+    background:var(--clam); display:flex; align-items:center; justify-content:center;
+  }
+  .dice:active{transform:translate(1px,1px);}
+
+  .page-foot{display:flex; align-items:center; justify-content:space-between; margin-top:auto; padding-top:6px;}
+  .off-toggle{display:flex; align-items:center; gap:9px; font-size:13px; font-weight:600; color:var(--sub);}
+  .switch{width:40px;height:24px;border:1.5px solid var(--line);border-radius:13px;background:var(--card);position:relative;transition:background .15s;}
+  .switch::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--ink);transition:left .15s;}
+  .switch.on{background:var(--ink);}
+  .switch.on::after{left:19px;background:var(--pebble);}
+  .menu-link{font-size:13px; font-weight:600; text-decoration:underline; text-underline-offset:3px;}
+
+  #dots{
+    position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:430px;
+    display:flex; justify-content:center; gap:7px; padding:14px 0 22px; pointer-events:none;
+    background:linear-gradient(transparent, var(--pebble) 55%); z-index:10;
+  }
+  #dots span{width:7px;height:7px;border-radius:50%;border:1px solid var(--ink);background:transparent;}
+  #dots span.cur{background:var(--ink);}
+
+  /* ---------- sub-screens ---------- */
+  .screen{position:fixed; inset:0; z-index:30; background:var(--pebble); overflow-y:auto;
+    max-width:430px; left:50%; transform:translateX(-50%); display:flex; flex-direction:column;}
+  @media(min-width:500px){ .screen{border-left:1px solid var(--hairline); border-right:1px solid var(--hairline);} }
+  .sub-hdr{position:sticky; top:0; background:var(--pebble); z-index:5;
+    display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--hairline);}
+  .back{width:34px;height:34px;border:1px solid var(--line);border-radius:50%;background:var(--card);
+    display:flex;align-items:center;justify-content:center;flex:none;}
+  .sub-title{font-family:var(--disp); font-weight:800; font-size:19px; letter-spacing:-.01em;}
+  .sub-caption{font-size:12.5px; color:var(--sub); padding:12px 20px 0;}
+  .sub-body{padding:16px 20px 60px; display:flex; flex-direction:column; gap:22px;}
+
+  .list-card{border:1.5px solid var(--line); border-radius:16px; background:var(--card); overflow:hidden;}
+  .list-card .lc-head{font-family:var(--disp); font-weight:800; font-size:13px; letter-spacing:.1em;
+    text-transform:uppercase; padding:13px 16px 9px; display:flex; justify-content:space-between; align-items:baseline;}
+  .lc-head .count{font-family:var(--body); font-weight:500; font-size:12px; color:var(--sub); letter-spacing:0; text-transform:none;}
+  .lrow{display:flex; align-items:center; gap:10px; padding:11px 16px; border-top:1px solid var(--hairline); font-size:14px;}
+  .lrow .txt{flex:1; min-width:0; overflow-wrap:break-word;}
+  .lrow .del{width:26px;height:26px;flex:none;border:1px solid var(--hairline);border-radius:50%;
+    display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:15px;line-height:1;}
+  .addrow{display:flex; gap:8px; padding:11px 16px; border-top:1px solid var(--hairline);}
+  .addrow input{flex:1; border:1px solid var(--hairline); border-radius:10px; padding:8px 11px; font-size:14px; background:var(--pebble); min-width:0;}
+  .addrow button{border:1.5px solid var(--line); border-radius:10px; padding:8px 13px; font-weight:700; font-size:13px; background:var(--clam); flex:none;}
+  .lc-empty{padding:14px 16px 16px; color:var(--sub); font-size:13.5px; border-top:1px solid var(--hairline);}
+
+  /* areas manage */
+  .area-row{display:flex; align-items:center; gap:12px; padding:13px 16px; border-top:1px solid var(--hairline);}
+  .area-row:first-child{border-top:none;}
+  .area-swatch{width:14px;height:14px;border-radius:4px;flex:none;border:1px solid rgba(22,27,25,.25);}
+  .area-row .nm{flex:1; font-weight:600; font-size:15px; min-width:0;}
+  .area-row .nm .inact{font-size:11px; font-weight:600; color:var(--sub); text-transform:uppercase; letter-spacing:.06em; margin-left:8px;}
+  .icon-btn{width:30px;height:30px;flex:none;display:flex;align-items:center;justify-content:center;
+    border:1px solid var(--hairline);border-radius:8px;color:var(--ink);font-size:14px;}
+  .icon-btn:disabled{opacity:.25;}
+  .big-btn{border:1.5px solid var(--line); background:var(--ink); color:var(--pebble); border-radius:14px;
+    padding:14px 18px; font-family:var(--disp); font-weight:800; font-size:15px; box-shadow:3px 3px 0 rgba(22,27,25,.35);}
+  .big-btn.secondary{background:var(--clam); color:var(--ink); box-shadow:none;}
+
+  /* area edit */
+  .field-label{font-family:var(--disp); font-weight:800; font-size:12px; letter-spacing:.12em; text-transform:uppercase; margin-bottom:8px;}
+  .txt-input{width:100%; border:1.5px solid var(--line); border-radius:12px; background:var(--card); padding:12px 14px; font-size:15px; font-weight:500;}
+  .swatches{display:flex; gap:10px; flex-wrap:wrap;}
+  .swatches button{width:34px;height:34px;border-radius:10px;border:2px solid transparent;}
+  .swatches button.sel{border-color:var(--ink); box-shadow:0 0 0 2px var(--pebble) inset;}
+  .row-flex{display:flex; align-items:center; justify-content:space-between; gap:12px;}
+
+  /* empty-all state */
+  #emptyAll{flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px; padding:40px 32px; text-align:center;}
+  #emptyAll p{font-family:var(--disp); font-weight:700; font-size:22px; letter-spacing:-.01em; line-height:1.25; text-wrap:balance; margin:0;}
+
+  /* action sheet */
+  #sheetWrap{position:fixed; inset:0; z-index:50; background:rgba(22,27,25,.35); display:flex; align-items:flex-end; justify-content:center;}
+  #sheet{width:100%; max-width:430px; background:var(--pebble); border-radius:20px 20px 0 0; border:1.5px solid var(--line); border-bottom:none; padding:10px 16px 26px;}
+  #sheet .sh-title{font-size:12.5px; color:var(--sub); text-align:center; padding:8px 0 10px; font-weight:500;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  #sheet button{display:block; width:100%; text-align:center; padding:14px; font-size:15.5px; font-weight:600;
+    border:1.5px solid var(--line); border-radius:13px; background:var(--card); margin-top:8px;}
+  #sheet button.danger{color:#CB5543;}
+  #sheet button.cancel{background:var(--ink); color:var(--pebble); font-weight:700;}
+</style>
+
+<div id="frame">
+  <header id="hdr">
+    <div class="hdr-row1">
+      <div class="hdr-date" id="hdrDate"></div>
+      <button class="hdr-gear" id="btnAreas" aria-label="Manage areas">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </div>
+    <div class="hdr-row2">
+      <span id="hdrProgress"></span><span class="sep">·</span><span id="hdrTotals"></span>
+    </div>
+  </header>
+
+  <div id="pager"></div>
+  <div id="emptyAll" hidden>
+    <p>Add an area — a part of life you want daily motion on.</p>
+    <button class="big-btn" id="btnEmptyAdd">Add Area</button>
+  </div>
+  <div id="dots"></div>
+</div>
+
+<div id="screens"></div>
+<div id="sheetHost"></div>
+
+<script>
+/* ================= seed data (from seed-activity-menus.json) ================= */
+const SEED = {
+  "areas": [
+    {
+      "name": "Golf",
+      "activityMenu": {
+        "spinUp": ["Low-back protocol","Knee-rehab protocol","Knee Ability Zero","Golf-specific yoga","Hip mobility","Ankle mobility","Shoulder and thoracic mobility","Dynamic warm-up","Foam rolling","Glute activation","Banded lateral walks","Spanish-squat holds","Wall sits","Split-squat isometric holds","Calf and soleus raises","Tibialis raises","Hamstring bridge holds","Balance practice","Rotational activation","Five minutes of trunk stability","10 slow-motion golf swings","10 half-swings","Five swings at 50% speed","Rehearse one swing feel","Practice takeaway positions","Mirror-check posture and setup","Grip check","Alignment-stick setup check","Five ghost swings","Record and review three swings","Make 20 three-foot putts","Five minutes of putting start-line practice","Hit 10 chips to a landing spot","Practice the pre-shot routine five times","Clean clubs and grooves","Review one coaching note","Visualize playing one hole","Write down today’s swing intention","Five controlled landing rehearsals","Practice quiet two-foot landings","Five submaximal jumps","Rehearse approach-jump footwork","Practice arm-swing timing without jumping","Log knee pain, stiffness, swelling, and confidence","Prepare equipment for the next session","Review today’s programmed workout"],
+        "timed": ["Golf-specific mobility","Knee rehabilitation","Lower-body strength","Single-leg strength","Quadriceps development","Hamstring development","Glute development","Calf and soleus development","Ankle and foot capacity","Isometric strength work","Eccentric strength work","Rotational strength","Trunk stability","Upper-body strength","Balance and stability training","Power development","Speed training","Low-level plyometrics","Landing-mechanics practice","Pogo and ankle-stiffness practice","Jump-rope practice","Countermovement-jump technique","Broad-jump technique","Approach-jump footwork","Penultimate-step practice","Arm-swing coordination","Submaximal vertical jumps","Reactive-strength practice","Dunk practice on a lowered rim","Acceleration mechanics","Deceleration mechanics","Sprint technique","Controlled change-of-direction work","Basketball footwork","Easy bike ride","Zone 2 bike session","Incline walking","Walk-run progression","Easy continuous run","Pool running","Swimming","Conditioning circuit","Yoga or recovery work","Tempo practice","Swing-plane practice","Setup and alignment practice","Ghost swings","Low-point practice","Center-face contact practice","Clubface-control practice","Path-control practice","Shot-shape practice","Half- and three-quarter-swing practice","Driver accuracy practice","Long-iron and hybrid practice","Uneven-lie practice","Randomized range practice","“Play the course” range practice","Wedge distance-control practice","Landing-zone chipping practice","Up-and-down practice","Bunker practice","Start-line putting practice","Putting speed control","Lag putting","Green-reading practice","Pressure putting games","Analyze golf swing video","Analyze jump or landing video","Review launch-monitor data","Research an upcoming course","Study course management","Review round statistics","Read a golf, training, or rehabilitation book","Research vertical-jump development","Build or refine a training program","Develop the next golf practice plan","Maintain the training and symptom journal"],
+        "outcome": ["Complete the programmed strength workout","Complete the prescribed knee-rehab session","Complete a programmed mobility session","Complete a programmed recovery session","Complete a programmed bike workout","Complete a programmed run","Complete a defined-distance run","Complete a walk-run progression","Complete a programmed sprint session","Complete a programmed plyometric session","Complete a programmed jump session","Complete a basketball conditioning session","Attend a physical-therapy appointment","Attend a strength-coaching session","Complete a strength assessment","Complete an approved hop-test battery","Complete a landing-mechanics assessment","Complete a running-mechanics assessment","Establish a vertical-jump baseline","Measure standing reach and jump touch","Record 10 representative approach jumps","Complete an approved conditioning test","Review assessment results with your PT","Earn clearance for the next training stage","Complete 20 controlled landings","Complete the programmed number of jump contacts","Touch a specified marker 10 times","Touch the backboard","Touch the rim","Grab the rim with one hand","Grab the rim with two hands","Dunk a tennis ball","Dunk a small basketball","Complete a lowered-rim dunk","Complete a regulation-rim dunk","Complete a 50-ball range session","Complete a wedge-distance calibration","Map carry distances for every club","Complete a driver-dispersion test","Complete a putting combine","Complete a short-game skills test","Make 25 consecutive three-foot putts","Get 10 of 20 chips inside a defined circle","Complete a nine-hole scored round","Complete an 18-hole scored round","Complete a simulator round","Complete a match","Play a tournament","Attend a golf coaching session","Complete a coach-assigned drill","Send swing videos and questions to your coach","Write up coaching notes and next actions","Complete a post-round review","Identify the three largest sources of lost strokes","Create a strategy sheet for an upcoming course","Build the next four-week training plan","Build the next four-week golf-practice plan","Book a tee time","Book a coaching session","Register for a tournament","Update club yardages","Complete the monthly athletic-performance review"]
+      }
+    },
+    {
+      "name": "Entrepreneurship",
+      "activityMenu": {
+        "spinUp": ["Write one sentence describing the consultancy","Rewrite one service description","List one client pain point","List three outcomes you could help a client achieve","Add one idea to an offer","Draft one discovery-call question","Identify one objection a buyer might have","Write one proof point for your services","Review one competitor’s positioning","Describe one ideal engagement","Capture one potential productized service","Write a “before and after” client transformation","Refine one ideal-client criterion","Identify one potential client","Research one target company","Find one relevant decision-maker","Send one thoughtful check-in","Comment meaningfully on one prospect’s post","Ask one person for an introduction","Follow up on one open conversation","Update one opportunity in the pipeline","Review today’s sales priorities","Prepare one discovery-call question","Record a short personalized prospecting video","Add one company to the prospect list","Draft one paragraph of an outreach message","Capture one post idea","Write five possible hooks","Draft one paragraph","Record a two-minute voice note","Turn one observation into a thesis","Outline a short post","Write one example or anecdote","Review and annotate an old draft","Repurpose one idea from your notes","Find one supporting data point","Write one contrarian opinion","List three lessons from recent work","Respond to one substantive comment","Save one useful reference to the idea library","Capture one idea for a client","Review a client’s recent posts","Write three hooks in the client’s voice","Add one anecdote to the client story bank","Study one example of the client’s language","Outline one client post","Draft five interview questions","Transcribe or tag a short interview section","Identify one reusable theme","Rewrite one paragraph to better match the client’s voice","Add one entry to the voice guide","Perform a quick factual check","Send one clarification question","Save one useful AI workflow","Capture one product-management principle","Document one recurring client problem","Sketch one framework","Test one AI prompt","Read one case study","Review one product teardown","Add one example to a framework","Write one lesson from prior experience","Capture one potential workshop exercise","Make one small improvement to a template","Record one prediction about AI or product work","Categorize recent expenses","Send one invoice reminder","Organize one project folder","Clean up the task list","Review the calendar","Check outstanding invoices","Prepare the day’s workspace","Update one standard operating procedure","File one contract or receipt","Add one contact to the CRM","Review business metrics","Back up or organize one client asset"],
+        "timed": ["Develop service positioning","Explore ideal-client segments","Research target companies","Build the prospect pipeline","Conduct account research","Perform outbound prospecting","Follow up with warm leads","Build referral relationships","Prepare for discovery calls","Develop sales collateral","Practice explaining the consultancy","Analyze competitor offerings","Explore productized-service ideas","Improve pricing and packaging","Develop partnership opportunities","Study product ownership and management","Analyze a product or feature","Conduct a product teardown","Study go-to-market strategy","Analyze product messaging","Research AI tools and capabilities","Build and test AI workflows","Experiment with automation platforms","Study a client’s industry","Develop product-management templates","Create an AI readiness framework","Explore product discovery methods","Build workshop exercises","Refine an assessment methodology","Practice facilitating stakeholder conversations","Study organizational adoption and change management","Analyze client research","Develop client recommendations","Build a product strategy","Map a client workflow","Design an AI-enabled workflow","Review product requirements","Prepare a workshop","Synthesize stakeholder interviews","Develop messaging or positioning","Review client analytics","Build implementation documentation","Develop a client roadmap","Create training materials","Perform quality assurance","Improve a client deliverable","Write a newsletter","Draft an essay","Develop a LinkedIn post","Research an article","Edit existing drafts","Build a content series","Repurpose long-form content","Record or script a video","Develop a case study","Organize the editorial calendar","Engage thoughtfully with other writers","Review publishing analytics","Study successful content in your niche","Develop your distinctive point of view","Work through the draft backlog","Interview a client","Mine transcripts for ideas","Develop a client’s content strategy","Build a client’s voice guide","Draft client posts","Edit client content","Research a client’s industry","Develop an editorial calendar","Build a client story bank","Repurpose client material","Review performance analytics","Study the client’s audience","Prepare interview questions","Develop content themes","Perform a monthly idea-mining session","Improve the website","Build the CRM","Develop reusable templates","Document delivery processes","Improve financial systems","Review business performance","Build an onboarding process","Develop contract and proposal templates","Organize the knowledge base","Automate administrative work","Improve project-management systems","Plan the coming month or quarter","Develop subcontractor or partner systems"],
+        "outcome": ["Finalize the consultancy’s positioning statement","Define one ideal-client profile","Complete one service-page draft","Package one productized service","Set pricing for one offer","Complete a one-page capabilities document","Write a discovery-call script","Create an objection-handling document","Build a statement-of-work template","Complete a sample engagement plan","Name and define one proprietary framework","Publish an FAQ covering the offer","Add 10 qualified companies to the pipeline","Research five target accounts","Send five personalized outreach messages","Follow up with every currently open lead","Hold a discovery call","Send a proposal","Send a statement of work","Ask three contacts for introductions","Schedule a conversation with a potential partner","Attend one relevant industry event","Complete a prospecting campaign","Record and send three personalized videos","Close or advance every stale CRM opportunity","Request a testimonial or referral","Publish one short-form post","Publish one newsletter","Publish one long-form article","Record and publish one video","Complete a first draft","Edit one article to publication quality","Create a five-post content series","Turn one article into three shorter posts","Complete one case study","Build next month’s editorial calendar","Schedule the coming week’s posts","Send one newsletter edition","Create one downloadable resource","Publish one product or AI workflow teardown","Complete a client interview","Deliver five ghostwritten posts","Deliver one newsletter draft","Complete a client voice guide","Build a 30-day client editorial calendar","Extract 20 ideas from an interview transcript","Deliver the first draft of an article","Complete a revision round","Obtain approval for a content batch","Schedule an approved batch for publication","Complete a monthly performance report","Create a client content-strategy document","Deliver a case study","Invoice for the completed work","Complete one AI workflow prototype","Record a demonstration of one workflow","Publish one product teardown","Create one reusable workshop","Complete one consulting assessment","Build one product-management template","Create one AI opportunity scorecard","Document one end-to-end workflow","Turn a past project into a sanitized case study","Complete one portfolio sample","Create one downloadable checklist","Test and document one automation","Finish one client-ready framework","Add one concrete proof asset to the website","Deliver a product assessment","Complete a product requirements document","Facilitate a stakeholder workshop","Deliver a prioritized roadmap","Complete a messaging framework","Map the client’s current workflow","Deliver a redesigned workflow","Implement one approved automation","Complete client training","Deliver a recorded walkthrough","Complete a project retrospective","Obtain formal approval on a milestone","Send the final project package","Complete client offboarding","Register the business","Open a business bank account","Purchase appropriate insurance","Finalize the standard contract","Launch the consultancy website","Set up invoicing and bookkeeping","Create the CRM pipeline","Build the client onboarding system","Create a project template","Complete the monthly financial review","Send all outstanding invoices","Build a business metrics dashboard","Complete the quarterly business review","Document one recurring process","Eliminate or automate one administrative task"]
+      }
+    }
+  ]
+};
+
+/* ================= constants ================= */
+const ACCENTS = ["#0F393A","#3B7376","#6BA6A9","#CB5543","#D77D6E","#C9ADA7","#51484B"];
+const SLOTS = [
+  {key:"spinUp", name:"Spin Up", rule:"15 min max", prompt:"What’s the first step? 15 minutes, max."},
+  {key:"timed", name:"Timed", rule:"25 min minimum", prompt:"What gets at least 25 focused minutes?"},
+  {key:"outcome", name:"Outcome", rule:"tightly bound", prompt:"What will you finish today?"}
+];
+const LS_KEY = "sweep-proto-v1";
+
+/* ================= state ================= */
+let state = null;
+function uid(){ return Math.random().toString(36).slice(2,10); }
+function todayStr(d){ d = d || new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function save(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(state)); }catch(e){} }
+function load(){
+  try{ const raw = localStorage.getItem(LS_KEY); if(raw) return JSON.parse(raw); }catch(e){}
+  return null;
+}
+function freshState(){
+  const areas = SEED.areas.map((a,i)=>({
+    id:uid(), name:a.name, color: i===0 ? "#0F393A" : "#CB5543", active:true,
+    bhag:"", goals:[], season:[],
+    menu:{ spinUp:[...a.activityMenu.spinUp], timed:[...a.activityMenu.timed], outcome:[...a.activityMenu.outcome] }
+  }));
+  return { areas, days:{}, scores:{} };
+}
+
+/* ================= scoring ================= */
+function scorePastDays(){
+  const today = todayStr();
+  for(const date of Object.keys(state.days)){
+    if(date >= today) continue;
+    if(state.scores[date] !== undefined) continue;
+    const day = state.days[date];
+    const entries = Object.values(day);
+    const anyTask = entries.some(e => e.tasks.some(t => t.trim() !== ""));
+    if(!anyTask){ state.scores[date] = "u"; continue; }         // untracked — not counted
+    const tracked = entries.filter(e => !e.skipped);
+    const perfect = tracked.length > 0 && tracked.every(e =>
+      e.tasks.every(t => t.trim() !== "") && e.done.every(Boolean));
+    state.scores[date] = perfect ? 1 : 0;
+  }
+  save();
+}
+function totals(){
+  let ones=0, zeros=0;
+  for(const v of Object.values(state.scores)){ if(v===1) ones++; else if(v===0) zeros++; }
+  return {ones, zeros};
+}
+
+/* ================= day entries ================= */
+function ensureToday(){
+  const t = todayStr();
+  if(!state.days[t]) state.days[t] = {};
+  const day = state.days[t];
+  for(const a of state.areas){
+    if(a.active && !day[a.id]) day[a.id] = { tasks:["","",""], done:[false,false,false], skipped:false };
+  }
+  return day;
+}
+function activeAreas(){ return state.areas.filter(a=>a.active); }
+
+/* ================= helpers ================= */
+function esc(s){ return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function haptic(){ try{ if(navigator.vibrate) navigator.vibrate(10); }catch(e){} }
+const diceSVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="4"/><circle cx="8.4" cy="8.4" r="1.35" fill="currentColor" stroke="none"/><circle cx="15.6" cy="8.4" r="1.35" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.35" fill="currentColor" stroke="none"/><circle cx="8.4" cy="15.6" r="1.35" fill="currentColor" stroke="none"/><circle cx="15.6" cy="15.6" r="1.35" fill="currentColor" stroke="none"/></svg>';
+const checkSVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#EFEFEF" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4.5 12.5 10 18 19.5 6.5"/></svg>';
+const backSVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 5 7.5 12 14.5 19"/></svg>';
+
+/* ================= header ================= */
+function renderHeader(){
+  const now = new Date();
+  document.getElementById("hdrDate").textContent =
+    now.toLocaleDateString(undefined,{weekday:"long", month:"long", day:"numeric"});
+  const day = state.days[todayStr()] || {};
+  let done=0, total=0;
+  for(const a of activeAreas()){
+    const e = day[a.id]; if(!e || e.skipped) continue;
+    total += 3; done += e.done.filter(Boolean).length;
+  }
+  document.getElementById("hdrProgress").textContent = done+" of "+total+" done";
+  const t = totals();
+  document.getElementById("hdrTotals").textContent = "1s: "+t.ones+" · 0s: "+t.zeros;
+}
+
+/* ================= today pager ================= */
+let curPage = 0;
+function renderPager(keepScroll){
+  const pager = document.getElementById("pager");
+  const dots = document.getElementById("dots");
+  const emptyAll = document.getElementById("emptyAll");
+  const areas = activeAreas();
+  if(state.areas.length === 0){
+    pager.innerHTML=""; dots.innerHTML=""; pager.hidden=true; emptyAll.hidden=false; renderHeader(); return;
+  }
+  pager.hidden=false; emptyAll.hidden=true;
+  const day = ensureToday();
+  pager.innerHTML = areas.map(a => pageHTML(a, day[a.id])).join("");
+  dots.innerHTML = areas.map((a,i)=>'<span'+(i===curPage?' class="cur"':'')+'></span>').join("");
+  areas.forEach(a => wirePage(a));
+  if(keepScroll){
+    const w = pager.clientWidth;
+    pager.scrollTo({left: Math.min(curPage, areas.length-1)*w, behavior:"instant"});
+  }
+  renderHeader();
+  save();
+}
+function pageHTML(a, e){
+  const seasonChips = a.season.length
+    ? a.season.map(s=>'<span class="season-chip"><span class="dot" style="background:'+a.color+'"></span>'+esc(s)+'</span>').join("")
+    : '<button class="season-chip ghost" data-act="editArea">What does this quarter serve?</button>';
+  const rows = SLOTS.map((s,i)=>slotHTML(a,e,i)).join("");
+  return '<article class="page'+(e.skipped?' off':'')+'" data-area="'+a.id+'">'
+    + '<div class="fade">'
+    + '<div class="area-label" style="color:'+a.color+'">'+esc(a.name)+'</div>'
+    + (a.bhag
+        ? '<button class="bhag" data-act="editArea">'+esc(a.bhag)+'</button>'
+        : '<button class="bhag placeholder" data-act="editArea">The big one. Where is this area headed?</button>')
+    + '<div class="season-row" style="margin-top:14px">'+seasonChips+'</div>'
+    + '</div>'
+    + '<div class="fade'+(e.skipped?' hatch':'')+'" style="border-radius:20px">'
+    + '<div class="today-card"><div class="today-card-title">Today’s three</div>'+rows+'</div>'
+    + '</div>'
+    + '<div class="page-foot">'
+    + '<button class="off-toggle" data-act="off"><span class="switch'+(e.skipped?' on':'')+'"></span>Off today</button>'
+    + '<button class="menu-link" data-act="menu">Activity menu</button>'
+    + '</div></article>';
+}
+function slotHTML(a, e, i){
+  const s = SLOTS[i];
+  const filled = e.tasks[i].trim() !== "";
+  const done = e.done[i];
+  let trailing, title;
+  if(!filled){
+    title = '<div class="slot-text prompt">'+esc(s.prompt)+'</div>';
+    trailing = '<button class="dice" data-slot="'+i+'" data-act="dice" aria-label="Pick one for me">'+diceSVG+'</button>';
+  }else{
+    title = '<div class="slot-text">'+esc(e.tasks[i])+'</div>';
+    trailing = '<button class="check" data-slot="'+i+'" data-act="check" aria-label="Mark '+s.name+' complete">'+checkSVG+'</button>';
+  }
+  return '<div class="slot'+(done&&filled?' done':'')+'" data-slot="'+i+'">'
+    + '<div class="slot-main" data-slot="'+i+'" data-act="slotmain">'
+    + '<div class="slot-cap">'+s.name+' · '+s.rule+'</div>'+title+'</div>'+trailing+'</div>';
+}
+function wirePage(a){
+  const page = document.querySelector('.page[data-area="'+a.id+'"]');
+  const day = state.days[todayStr()];
+  const e = day[a.id];
+  page.addEventListener("click", ev=>{
+    const btn = ev.target.closest("[data-act]");
+    if(!btn || page.contains(document.querySelector("input.slot-edit"))) {
+      if(!btn) return;
+    }
+    const act = btn.dataset.act;
+    if(act==="editArea"){ openAreaEdit(a.id); }
+    else if(act==="menu"){ openMenu(a.id); }
+    else if(act==="off"){ e.skipped = !e.skipped; renderPager(true); }
+    else if(act==="dice"){ rollDice(a, e, +btn.dataset.slot); }
+    else if(act==="check"){ toggleDone(a, e, +btn.dataset.slot); }
+    else if(act==="slotmain"){
+      const i = +btn.dataset.slot;
+      if(e.tasks[i].trim()==="") startEditSlot(a, e, i);
+    }
+  });
+  /* long-press on filled slots */
+  page.querySelectorAll(".slot").forEach(row=>{
+    let timer=null, fired=false;
+    const i = +row.dataset.slot;
+    row.addEventListener("pointerdown", ()=>{
+      if(e.tasks[i].trim()==="") return;
+      fired=false;
+      timer=setTimeout(()=>{ fired=true; haptic(); slotSheet(a,e,i); },480);
+    });
+    ["pointerup","pointerleave","pointercancel","pointermove"].forEach(evt=>
+      row.addEventListener(evt, ev=>{
+        if(evt==="pointermove") return; // allow slight movement
+        clearTimeout(timer);
+      }));
+    row.addEventListener("contextmenu", ev=>{ if(e.tasks[i].trim()!==""){ ev.preventDefault(); slotSheet(a,e,i); }});
+    row.addEventListener("click", ev=>{ if(fired){ ev.stopPropagation(); fired=false; } }, true);
+  });
+}
+function rollDice(a, e, i){
+  const list = a.menu[SLOTS[i].key];
+  if(!list.length){ openMenu(a.id); return; }
+  e.tasks[i] = list[Math.floor(Math.random()*list.length)];
+  e.done[i] = false;
+  haptic();
+  renderPager(true);
+}
+function toggleDone(a, e, i){
+  e.done[i] = !e.done[i];
+  haptic();
+  const page = document.querySelector('.page[data-area="'+a.id+'"]');
+  const row = page.querySelector('.slot[data-slot="'+i+'"]');
+  row.classList.toggle("done", e.done[i]);
+  renderHeader(); save();
+}
+function startEditSlot(a, e, i, prefill){
+  const page = document.querySelector('.page[data-area="'+a.id+'"]');
+  const main = page.querySelector('.slot[data-slot="'+i+'"] .slot-main');
+  const cur = prefill !== undefined ? prefill : e.tasks[i];
+  main.innerHTML = '<div class="slot-cap">'+SLOTS[i].name+' · '+SLOTS[i].rule+'</div>'
+    + '<input class="slot-edit" type="text" value="'+esc(cur)+'" placeholder="'+esc(SLOTS[i].prompt)+'">';
+  const input = main.querySelector("input");
+  input.focus(); input.setSelectionRange(input.value.length, input.value.length);
+  let committed=false;
+  const commit = ()=>{ if(committed) return; committed=true;
+    e.tasks[i] = input.value.trim(); if(e.tasks[i]==="") e.done[i]=false;
+    renderPager(true); };
+  input.addEventListener("keydown", ev=>{ if(ev.key==="Enter") commit(); if(ev.key==="Escape"){ committed=true; renderPager(true);} });
+  input.addEventListener("blur", commit);
+}
+function slotSheet(a, e, i){
+  const list = a.menu[SLOTS[i].key];
+  const opts = [
+    {label:"Edit", fn:()=>startEditSlot(a,e,i)},
+  ];
+  if(list.length) opts.push({label:"Re-roll", fn:()=>rollDice(a,e,i)});
+  opts.push({label:"Clear", danger:true, fn:()=>{ e.tasks[i]=""; e.done[i]=false; renderPager(true); }});
+  showSheet(SLOTS[i].name+" · "+e.tasks[i], opts);
+}
+
+/* pager scroll → dots */
+document.getElementById("pager").addEventListener("scroll", ()=>{
+  const p = document.getElementById("pager");
+  const idx = Math.round(p.scrollLeft / p.clientWidth);
+  if(idx !== curPage){
+    curPage = idx;
+    document.querySelectorAll("#dots span").forEach((d,i)=>d.classList.toggle("cur", i===idx));
+  }
+},{passive:true});
+
+/* ================= action sheet ================= */
+function showSheet(title, options){
+  const host = document.getElementById("sheetHost");
+  host.innerHTML = '<div id="sheetWrap"><div id="sheet" role="menu">'
+    + '<div class="sh-title">'+esc(title)+'</div>'
+    + options.map((o,i)=>'<button data-i="'+i+'"'+(o.danger?' class="danger"':'')+'>'+esc(o.label)+'</button>').join("")
+    + '<button class="cancel">Cancel</button></div></div>';
+  const wrap = document.getElementById("sheetWrap");
+  wrap.addEventListener("click", ev=>{
+    const b = ev.target.closest("button");
+    if(ev.target===wrap || (b && b.classList.contains("cancel"))){ host.innerHTML=""; return; }
+    if(b){ host.innerHTML=""; options[+b.dataset.i].fn(); }
+  });
+}
+
+/* ================= sub-screens ================= */
+const screens = document.getElementById("screens");
+function closeScreens(){ screens.innerHTML=""; renderPager(true); }
+function subHeader(title, backFn){
+  return '<div class="sub-hdr"><button class="back" aria-label="Back">'+backSVG+'</button><div class="sub-title">'+esc(title)+'</div></div>';
+}
+
+/* ---- Activity Menu ---- */
+function openMenu(areaId){
+  const a = state.areas.find(x=>x.id===areaId); if(!a) return;
+  const secHTML = SLOTS.map(s=>{
+    const list = a.menu[s.key];
+    const rows = list.length
+      ? list.map((item,i)=>'<div class="lrow"><span class="txt">'+esc(item)+'</span><button class="del" data-key="'+s.key+'" data-i="'+i+'" aria-label="Delete">×</button></div>').join("")
+      : '<div class="lc-empty">Add '+s.name+' activities that serve this season.</div>';
+    return '<div class="list-card"><div class="lc-head">'+s.name+'<span class="count">'+list.length+'</span></div>'
+      + '<div class="addrow"><input type="text" data-key="'+s.key+'" placeholder="Add a '+s.name+' idea"><button data-add="'+s.key+'">Add</button></div>'
+      + rows + '</div>';
+  }).join("");
+  screens.innerHTML = '<section class="screen" id="scrMenu">'
+    + subHeader("Activity menu — "+a.name)
+    + '<div class="sub-caption">Lucky picks from here. Keep it aligned with this season.</div>'
+    + '<div class="sub-body">'+secHTML+'</div></section>';
+  const scr = document.getElementById("scrMenu");
+  scr.querySelector(".back").addEventListener("click", closeScreens);
+  scr.addEventListener("click", ev=>{
+    const del = ev.target.closest(".del");
+    if(del){ a.menu[del.dataset.key].splice(+del.dataset.i,1); save(); openMenu(areaId); return; }
+    const add = ev.target.closest("[data-add]");
+    if(add){
+      const input = scr.querySelector('input[data-key="'+add.dataset.add+'"]');
+      const v = input.value.trim();
+      if(v){ a.menu[add.dataset.add].unshift(v); save(); openMenu(areaId); }
+    }
+  });
+  scr.querySelectorAll(".addrow input").forEach(inp=>
+    inp.addEventListener("keydown", ev=>{
+      if(ev.key==="Enter"){
+        const v = inp.value.trim();
+        if(v){ a.menu[inp.dataset.key].unshift(v); save(); openMenu(areaId); }
+      }
+    }));
+}
+
+/* ---- Areas manage ---- */
+function openAreas(){
+  const rows = state.areas.map((a,i)=>
+    '<div class="area-row"><span class="area-swatch" style="background:'+a.color+'"></span>'
+    + '<button class="nm" data-edit="'+a.id+'" style="text-align:left">'+esc(a.name)+(a.active?'':'<span class="inact">off</span>')+'</button>'
+    + '<button class="icon-btn" data-up="'+i+'" '+(i===0?'disabled':'')+' aria-label="Move up">↑</button>'
+    + '<button class="icon-btn" data-down="'+i+'" '+(i===state.areas.length-1?'disabled':'')+' aria-label="Move down">↓</button>'
+    + '</div>').join("");
+  screens.innerHTML = '<section class="screen" id="scrAreas">'
+    + subHeader("Areas")
+    + '<div class="sub-body">'
+    + (state.areas.length ? '<div class="list-card">'+rows+'</div>' : '')
+    + '<button class="big-btn" id="btnAddArea">Add Area</button>'
+    + '</div></section>';
+  const scr = document.getElementById("scrAreas");
+  scr.querySelector(".back").addEventListener("click", closeScreens);
+  scr.addEventListener("click", ev=>{
+    const up = ev.target.closest("[data-up]"), down = ev.target.closest("[data-down]"),
+          edit = ev.target.closest("[data-edit]");
+    if(up){ const i=+up.dataset.up; [state.areas[i-1],state.areas[i]]=[state.areas[i],state.areas[i-1]]; save(); openAreas(); }
+    else if(down){ const i=+down.dataset.down; [state.areas[i],state.areas[i+1]]=[state.areas[i+1],state.areas[i]]; save(); openAreas(); }
+    else if(edit){ openAreaEdit(edit.dataset.edit); }
+    else if(ev.target.closest("#btnAddArea")){
+      const used = state.areas.map(a=>a.color);
+      const color = ACCENTS.find(c=>!used.includes(c)) || ACCENTS[state.areas.length % ACCENTS.length];
+      const a = { id:uid(), name:"New area", color, active:true, bhag:"", goals:[], season:[],
+                  menu:{spinUp:[],timed:[],outcome:[]} };
+      state.areas.push(a); save(); openAreaEdit(a.id);
+    }
+  });
+}
+
+/* ---- Area edit ---- */
+function openAreaEdit(areaId){
+  const a = state.areas.find(x=>x.id===areaId); if(!a) return;
+  const lineList = (label, arr, key, placeholder, max)=>{
+    const rows = arr.map((g,i)=>'<div class="lrow"><span class="txt">'+esc(g)+'</span><button class="del" data-list="'+key+'" data-i="'+i+'" aria-label="Delete">×</button></div>').join("");
+    const addRow = arr.length < max
+      ? '<div class="addrow"><input type="text" data-list="'+key+'" placeholder="'+esc(placeholder)+'"><button data-addline="'+key+'">Add</button></div>' : '';
+    return '<div><div class="field-label">'+label+'</div><div class="list-card">'
+      + (rows || '') + addRow
+      + (!rows && !addRow ? '<div class="lc-empty">Full.</div>' : '')
+      + '</div></div>';
+  };
+  screens.innerHTML = '<section class="screen" id="scrEdit">'
+    + subHeader(a.name)
+    + '<div class="sub-body">'
+    + '<div><div class="field-label">Name</div><input class="txt-input" id="fName" value="'+esc(a.name)+'"></div>'
+    + '<div><div class="field-label">Color</div><div class="swatches">'
+    + ACCENTS.map(c=>'<button data-c="'+c+'" class="'+(c===a.color?'sel':'')+'" style="background:'+c+'" aria-label="'+c+'"></button>').join("")
+    + '</div></div>'
+    + '<div><div class="field-label">BHAG</div><input class="txt-input" id="fBhag" value="'+esc(a.bhag)+'" placeholder="The big one. Where is this area headed?"></div>'
+    + lineList("12–18 month goals", a.goals, "goals", "Add a goal", 4)
+    + lineList("Current season", a.season, "season", "What does this quarter serve?", 4)
+    + '<div class="row-flex"><span style="font-weight:600;font-size:14px">Active</span>'
+    + '<button id="fActive" class="switch'+(a.active?' on':'')+'" role="switch" aria-checked="'+a.active+'" aria-label="Active"></button></div>'
+    + '<button class="big-btn secondary" id="btnDelArea">Delete area</button>'
+    + '</div></section>';
+  const scr = document.getElementById("scrEdit");
+  const commitName = ()=>{ const v = scr.querySelector("#fName").value.trim(); if(v) a.name=v; save(); };
+  const commitBhag = ()=>{ a.bhag = scr.querySelector("#fBhag").value.trim(); save(); };
+  scr.querySelector(".back").addEventListener("click", ()=>{ commitName(); commitBhag(); closeScreens(); });
+  scr.querySelector("#fName").addEventListener("blur", commitName);
+  scr.querySelector("#fBhag").addEventListener("blur", commitBhag);
+  scr.addEventListener("click", ev=>{
+    const sw = ev.target.closest("[data-c]");
+    if(sw){ a.color = sw.dataset.c; save(); openAreaEdit(areaId); return; }
+    const del = ev.target.closest(".del");
+    if(del){ a[del.dataset.list].splice(+del.dataset.i,1); save(); openAreaEdit(areaId); return; }
+    const add = ev.target.closest("[data-addline]");
+    if(add){
+      const input = scr.querySelector('input[data-list="'+add.dataset.addline+'"]');
+      const v = input.value.trim();
+      if(v){ a[add.dataset.addline].push(v); save(); openAreaEdit(areaId); }
+      return;
+    }
+    if(ev.target.closest("#fActive")){
+      a.active = !a.active;
+      if(a.active){ const t=todayStr(); if(state.days[t] && !state.days[t][a.id]) state.days[t][a.id]={tasks:["","",""],done:[false,false,false],skipped:false}; }
+      save(); openAreaEdit(areaId); return;
+    }
+    if(ev.target.closest("#btnDelArea")){
+      showSheet("Delete “"+a.name+"”? Past day scores are kept.", [
+        {label:"Delete area", danger:true, fn:()=>{
+          state.areas = state.areas.filter(x=>x.id!==areaId);
+          save(); openAreas();
+        }}
+      ]);
+    }
+  });
+  scr.querySelectorAll(".addrow input").forEach(inp=>
+    inp.addEventListener("keydown", ev=>{
+      if(ev.key==="Enter"){
+        const v = inp.value.trim();
+        if(v){ a[inp.dataset.list].push(v); save(); openAreaEdit(areaId); }
+      }
+    }));
+}
+
+/* ================= boot ================= */
+state = load() || freshState();
+/* migrate/repair defensively */
+if(!state.days) state.days = {};
+if(!state.scores) state.scores = {};
+scorePastDays();
+ensureToday();
+document.getElementById("btnAreas").addEventListener("click", openAreas);
+document.getElementById("btnEmptyAdd").addEventListener("click", openAreas);
+renderPager(false);
+
+/* re-score + re-render if the app sits open across midnight or regains focus on a new day */
+let lastDay = todayStr();
+setInterval(()=>{
+  if(todayStr() !== lastDay){ lastDay = todayStr(); scorePastDays(); ensureToday(); renderPager(false); }
+}, 30000);
+document.addEventListener("visibilitychange", ()=>{
+  if(!document.hidden && todayStr() !== lastDay){ lastDay = todayStr(); scorePastDays(); ensureToday(); renderPager(false); }
+});
+</script>
