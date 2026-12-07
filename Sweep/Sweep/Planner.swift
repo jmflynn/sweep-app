@@ -2,139 +2,145 @@ import Foundation
 import SwiftData
 
 enum Planner {
-    private static let seedFlag = "didSeedV1"
-    private static let morningSeedFlag = "didSeedMorningV1"
-    private static let habitSeedFlag = "didSeedHabitsV1"
-
-    private static let seedHabits: [(name: String, color: String)] = [
-        ("Training", "#3B7376"),
-        ("Writing", "#D77D6E"),
-        ("Learning", "#6BA6A9"),
-    ]
-    private static let seedColors = ["#0F393A", "#CB5543"]
-
-    private static let morningRoutineTasks = [
-        "Drink full glass of water + supplements",
-        "Knee Ability Zero routine w/ Slackbox",
-        "Hip Prehab routine",
-        "Hamstring Tabata",
-        "Core Tabata",
-        "Low Back Protocol",
-        "Yoga",
-    ]
-
-    static func seedIfNeeded(context: ModelContext) {
-        guard !UserDefaults.standard.bool(forKey: seedFlag) else { return }
-        UserDefaults.standard.set(true, forKey: seedFlag)
-        for (index, name) in ["Golf", "Entrepreneurship"].enumerated() {
-            context.insert(Area(name: name, colorHex: seedColors[index], sortOrder: index))
-        }
-        try? context.save()
-    }
-
-    /// One-time upgrade seed: the Morning Spin Up routine page, first in the
-    /// swipe order. Runs on stores that already went through seedIfNeeded.
-    static func seedMorningRoutineIfNeeded(context: ModelContext) {
-        guard !UserDefaults.standard.bool(forKey: morningSeedFlag) else { return }
-        UserDefaults.standard.set(true, forKey: morningSeedFlag)
-        let areas = (try? context.fetch(FetchDescriptor<Area>(sortBy: [SortDescriptor(\.sortOrder)]))) ?? []
-        guard !areas.contains(where: \.isRoutine) else { return }
-        let morning = Area(name: "Morning Spin Up", colorHex: "#51484B", sortOrder: 0)
-        morning.isRoutine = true
-        morning.routineTasks = morningRoutineTasks
-        context.insert(morning)
-        for (index, area) in areas.enumerated() {
-            area.sortOrder = index + 1
-        }
-        try? context.save()
-    }
-
-    /// One-time upgrade seed: the probability-work pages (Training, Writing,
-    /// Learning), appended after the existing areas.
-    static func seedHabitsIfNeeded(context: ModelContext) {
-        guard !UserDefaults.standard.bool(forKey: habitSeedFlag) else { return }
-        UserDefaults.standard.set(true, forKey: habitSeedFlag)
-        let areas = (try? context.fetch(FetchDescriptor<Area>())) ?? []
-        var nextOrder = (areas.map(\.sortOrder).max() ?? -1) + 1
-        for habit in seedHabits {
-            guard !areas.contains(where: { $0.name == habit.name }) else { continue }
-            context.insert(Area(name: habit.name, colorHex: habit.color, sortOrder: nextOrder))
-            nextOrder += 1
-        }
-        try? context.save()
-    }
+    // MARK: - Day row materialization
 
     static func ensureToday(context: ModelContext) {
-        ensureEntries(forDay: DateKey.today, context: context)
+        ensureDay(DateKey.today, context: context)
     }
 
-    static func ensureEntries(forDay dayKey: String, context: ModelContext) {
-        let areas = (try? context.fetch(FetchDescriptor<Area>())) ?? []
-        let entries = (try? context.fetch(FetchDescriptor<DayEntry>())) ?? []
-        let dayEntries = entries.filter { $0.dateKey == dayKey }
+    /// Creates missing AreaDay/HabitDay rows for active areas on `dayKey`
+    /// (today always; tomorrow when the toggle is first used).
+    static func ensureDay(_ dayKey: String, context: ModelContext) {
+        let areas = fetchAll(Area.self, context: context)
+        let habits = fetchAll(Habit.self, context: context)
+        let areaDays = fetchAll(AreaDay.self, context: context).filter { $0.dateKey == dayKey }
+        let habitDays = fetchAll(HabitDay.self, context: context).filter { $0.dateKey == dayKey }
+
         for area in areas where area.isActive {
-            let entry: DayEntry
-            if let existing = dayEntries.first(where: { $0.areaID == area.id }) {
-                entry = existing
-            } else {
-                entry = DayEntry(dateKey: dayKey, areaID: area.id)
-                context.insert(entry)
+            if !areaDays.contains(where: { $0.areaID == area.id }) {
+                context.insert(AreaDay(dateKey: dayKey, areaID: area.id))
             }
-            // Keep the routine checklist sized to the task list (handles edits mid-day).
-            if area.isRoutine && entry.routineDone.count != area.routineTasks.count {
-                var flags = entry.routineDone
-                if flags.count < area.routineTasks.count {
-                    flags.append(contentsOf: Array(repeating: false, count: area.routineTasks.count - flags.count))
-                } else {
-                    flags = Array(flags.prefix(area.routineTasks.count))
+            for habit in habits where habit.areaID == area.id {
+                if !habitDays.contains(where: { $0.habitID == habit.id }) {
+                    context.insert(HabitDay(dateKey: dayKey, habitID: habit.id))
                 }
-                entry.routineDone = flags
             }
         }
         try? context.save()
     }
 
-    /// PRD §3.5 + §7: score every past day lazily. 1 = every non-skipped area
-    /// fully filled and checked; 0 = anything missed; untracked (-1) = no tasks
-    /// entered anywhere that day, and the day is not counted at all.
+    // MARK: - Rollover scoring (KTD7)
+
+    /// Walks every calendar day from the day after the last scored DayScore
+    /// (bounded below by the store's earliest day row) through yesterday, and
+    /// materializes AreaDay.score + DayScore. A day the app was never opened on
+    /// has no rows but is still visited: a habit with no HabitDay row counts as
+    /// not done, an area with no AreaDay row as not skipped, so an unopened day
+    /// with eligible areas scores 0 (R5) — never a vacuous 1 over zero rows.
     static func scorePastDays(context: ModelContext) {
         let today = DateKey.today
-        let entries = (try? context.fetch(FetchDescriptor<DayEntry>())) ?? []
-        let scores = (try? context.fetch(FetchDescriptor<DayScore>())) ?? []
-        let areas = (try? context.fetch(FetchDescriptor<Area>())) ?? []
-        let routineAreas = Dictionary(uniqueKeysWithValues: areas.filter(\.isRoutine).map { ($0.id, $0) })
-        let scoredKeys = Set(scores.map(\.dateKey))
-        let grouped = Dictionary(grouping: entries, by: \.dateKey)
-        for (key, dayEntries) in grouped where key < today && !scoredKeys.contains(key) {
-            // Routine entries are auto-filled, so they never make a day "tracked" —
-            // only typed tasks in standard areas do. Vacations stay uncounted.
-            let standardEntries = dayEntries.filter { routineAreas[$0.areaID] == nil }
-            guard standardEntries.contains(where: \.anyTaskEntered) else {
-                context.insert(DayScore(dateKey: key, value: -1))
-                continue
-            }
-            let tracked = dayEntries.filter { !$0.skipped }
-            let perfect = !tracked.isEmpty && tracked.allSatisfy { entry in
-                if let routineArea = routineAreas[entry.areaID] {
-                    entry.isRoutineComplete(taskCount: routineArea.routineTasks.count)
+        let areas = fetchAll(Area.self, context: context)
+        let habits = fetchAll(Habit.self, context: context)
+        let scores = fetchAll(DayScore.self, context: context)
+        let areaDays = fetchAll(AreaDay.self, context: context)
+        let habitDays = fetchAll(HabitDay.self, context: context)
+
+        // Lower bound: the day after the last scored day, else the earliest day row.
+        var startKey: String?
+        if let lastScored = scores.map(\.dateKey).max() {
+            startKey = DateKey.next(after: lastScored)
+        } else {
+            startKey = (areaDays.map(\.dateKey) + habitDays.map(\.dateKey)).min()
+        }
+        guard var key = startKey, key < today else { return }
+
+        let habitsByArea = Dictionary(grouping: habits, by: \.areaID)
+        let areaDaysByKey = Dictionary(grouping: areaDays, by: \.dateKey)
+        let habitDaysByKey = Dictionary(grouping: habitDays, by: \.dateKey)
+
+        while key < today {
+            let dayAreaRows = areaDaysByKey[key] ?? []
+            let dayHabitRows = habitDaysByKey[key] ?? []
+            var anyEligible = false
+            var allEligibleComplete = true
+
+            for area in areas where area.isActive {
+                let areaHabits = habitsByArea[area.id] ?? []
+                let row = dayAreaRows.first(where: { $0.areaID == area.id })
+                let skipped = row?.skipped ?? false // missing row = not skipped
+                let eligible = !skipped && !areaHabits.isEmpty
+                guard eligible else { continue }
+                anyEligible = true
+
+                let complete = areaHabits.allSatisfy { habit in
+                    dayHabitRows.first(where: { $0.habitID == habit.id })?.done ?? false // missing row = not done
+                }
+                if !complete { allEligibleComplete = false }
+
+                if let row {
+                    row.score = complete ? 1 : 0
                 } else {
-                    entry.isComplete
+                    let created = AreaDay(dateKey: key, areaID: area.id)
+                    created.score = complete ? 1 : 0
+                    context.insert(created)
                 }
             }
-            context.insert(DayScore(dateKey: key, value: perfect ? 1 : 0))
+
+            let value = anyEligible ? (allEligibleComplete ? 1 : 0) : -1
+            context.insert(DayScore(dateKey: key, value: value))
+
+            guard let next = DateKey.next(after: key) else { break }
+            key = next
         }
         try? context.save()
     }
 
-    /// Deactivating an area (or deleting it) removes its unscored entries from
-    /// today onward (including a planned tomorrow) so the area stops counting;
-    /// past days stay exactly as scored.
-    static func removeTodayEntry(for area: Area, context: ModelContext) {
+    // MARK: - Totals
+
+    /// Day-level running totals from materialized DayScore rows (untracked days excluded).
+    static func dayTotals(context: ModelContext) -> (ones: Int, zeros: Int) {
+        let scores = fetchAll(DayScore.self, context: context)
+        return (scores.filter { $0.value == 1 }.count, scores.filter { $0.value == 0 }.count)
+    }
+
+    /// Area-level running totals from materialized AreaDay.score rows (R6).
+    static func areaTotals(areaID: UUID, context: ModelContext) -> (ones: Int, zeros: Int) {
+        let rows = fetchAll(AreaDay.self, context: context).filter { $0.areaID == areaID }
+        return (rows.filter { $0.score == 1 }.count, rows.filter { $0.score == 0 }.count)
+    }
+
+    // MARK: - Removal
+
+    /// Deactivating or deleting an area removes its unscored rows from today
+    /// onward (including a planned tomorrow) so the area stops counting; past
+    /// days stay exactly as scored. Never called for the Off-today rest-day
+    /// flag, whose AreaDay row must survive to carry `skipped` (R10/AE2).
+    static func removeDay(for area: Area, context: ModelContext) {
         let today = DateKey.today
-        let entries = (try? context.fetch(FetchDescriptor<DayEntry>())) ?? []
-        for entry in entries where entry.dateKey >= today && entry.areaID == area.id {
-            context.delete(entry)
+        let habitIDs = Set(fetchAll(Habit.self, context: context).filter { $0.areaID == area.id }.map(\.id))
+        for row in fetchAll(AreaDay.self, context: context) where row.dateKey >= today && row.areaID == area.id {
+            context.delete(row)
+        }
+        for row in fetchAll(HabitDay.self, context: context) where row.dateKey >= today && habitIDs.contains(row.habitID) {
+            context.delete(row)
         }
         try? context.save()
+    }
+
+    /// Deleting a habit removes the habit and its rows from today onward; past
+    /// HabitDay rows stay (scores are materialized and history is kept).
+    static func delete(habit: Habit, context: ModelContext) {
+        let today = DateKey.today
+        for row in fetchAll(HabitDay.self, context: context) where row.dateKey >= today && row.habitID == habit.id {
+            context.delete(row)
+        }
+        context.delete(habit)
+        try? context.save()
+    }
+
+    // MARK: - Helpers
+
+    private static func fetchAll<T: PersistentModel>(_ type: T.Type, context: ModelContext) -> [T] {
+        (try? context.fetch(FetchDescriptor<T>())) ?? []
     }
 }

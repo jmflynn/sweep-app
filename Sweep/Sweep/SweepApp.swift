@@ -9,7 +9,7 @@ struct SweepApp: App {
     init() {
         Typo.registerFonts()
         do {
-            container = try ModelContainer(for: Area.self, DayEntry.self, DayScore.self, DiceConfig.self, DiceRoll.self)
+            container = try ModelContainer(for: Area.self, Habit.self, HabitDay.self, AreaDay.self, DayScore.self)
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
@@ -44,9 +44,6 @@ struct RootView: View {
     }
 
     private func refresh() {
-        Planner.seedIfNeeded(context: context)
-        Planner.seedMorningRoutineIfNeeded(context: context)
-        Planner.seedHabitsIfNeeded(context: context)
         Planner.scorePastDays(context: context)
         Planner.ensureToday(context: context)
         dayKey = DateKey.today

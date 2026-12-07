@@ -2,36 +2,15 @@ import Foundation
 import SwiftData
 import SwiftUI
 
-// Positional slots: one Primary, two Secondary. The raw values map onto
-// DayEntry's original storage fields so day history survives unchanged.
-enum Slot: Int, CaseIterable, Identifiable {
-    case primary, secondaryA, secondaryB
-
-    var id: Int { rawValue }
-
-    var isPrimary: Bool { self == .primary }
-
-    var caption: String { isPrimary ? "Primary" : "Secondary" }
-
-    var prompt: String {
-        isPrimary
-            ? "The one thing. What matters most today?"
-            : "What else gets done today?"
-    }
-}
-
 @Model
 final class Area {
     var id: UUID = UUID()
     var name: String = ""
-    var colorHex: String = "#0F393A"
+    var colorHex: String = "#1B7B7E"
     var sortOrder: Int = 0
     var isActive: Bool = true
     var bhag: String = ""
     var season: [String] = []
-    var menu: [String] = [] // the dice pull from here; capped at 10 in the UI
-    var isRoutine: Bool = false
-    var routineTasks: [String] = []
 
     init(name: String, colorHex: String, sortOrder: Int) {
         self.id = UUID()
@@ -43,101 +22,49 @@ final class Area {
     var accent: Color { Color(hex: colorHex) }
 }
 
+// A habit is created once and appears identically every day (R2). Cap of 3 per
+// area is enforced at the UI layer, not here.
 @Model
-final class DayEntry {
+final class Habit {
+    var id: UUID = UUID()
+    var areaID: UUID = UUID()
+    var name: String = ""
+    var sortOrder: Int = 0
+
+    init(areaID: UUID, name: String, sortOrder: Int) {
+        self.id = UUID()
+        self.areaID = areaID
+        self.name = name
+        self.sortOrder = sortOrder
+    }
+}
+
+// One row per habit per day: the check-off plus the day's free-text note (R4).
+@Model
+final class HabitDay {
+    var dateKey: String = ""
+    var habitID: UUID = UUID()
+    var done: Bool = false
+    var note: String = ""
+
+    init(dateKey: String, habitID: UUID) {
+        self.dateKey = dateKey
+        self.habitID = habitID
+    }
+}
+
+// One row per area per day: the rest-day flag and the materialized area score
+// (nil until the day rolls over and scorePastDays writes it).
+@Model
+final class AreaDay {
     var dateKey: String = ""
     var areaID: UUID = UUID()
-    var spinUpTask: String = ""
-    var timedTask: String = ""
-    var outcomeTask: String = ""
-    var spinUpDone: Bool = false
-    var timedDone: Bool = false
-    var outcomeDone: Bool = false
     var skipped: Bool = false
-    var routineDone: [Bool] = []
+    var score: Int?
 
     init(dateKey: String, areaID: UUID) {
         self.dateKey = dateKey
         self.areaID = areaID
-    }
-
-    func task(for slot: Slot) -> String {
-        switch slot {
-        case .primary: spinUpTask
-        case .secondaryA: timedTask
-        case .secondaryB: outcomeTask
-        }
-    }
-
-    func setTask(_ text: String, for slot: Slot) {
-        switch slot {
-        case .primary: spinUpTask = text
-        case .secondaryA: timedTask = text
-        case .secondaryB: outcomeTask = text
-        }
-    }
-
-    func done(for slot: Slot) -> Bool {
-        switch slot {
-        case .primary: spinUpDone
-        case .secondaryA: timedDone
-        case .secondaryB: outcomeDone
-        }
-    }
-
-    func setDone(_ flag: Bool, for slot: Slot) {
-        switch slot {
-        case .primary: spinUpDone = flag
-        case .secondaryA: timedDone = flag
-        case .secondaryB: outcomeDone = flag
-        }
-    }
-
-    var anyTaskEntered: Bool {
-        Slot.allCases.contains { !task(for: $0).trimmed.isEmpty }
-    }
-
-    var isComplete: Bool {
-        Slot.allCases.allSatisfy { !task(for: $0).trimmed.isEmpty && done(for: $0) }
-    }
-
-    var doneCount: Int {
-        Slot.allCases.filter { done(for: $0) }.count
-    }
-
-    var routineDoneCount: Int {
-        routineDone.filter { $0 }.count
-    }
-
-    func isRoutineComplete(taskCount: Int) -> Bool {
-        taskCount > 0 && routineDone.count >= taskCount && routineDone.prefix(taskCount).allSatisfy { $0 }
-    }
-}
-
-@Model
-final class DiceConfig {
-    var buckets: [String] = ["", "", "", "", "", ""]
-
-    init() {}
-
-    var filledFaces: [Int] {
-        buckets.enumerated().compactMap { $0.element.trimmed.isEmpty ? nil : $0.offset + 1 }
-    }
-}
-
-@Model
-final class DiceRoll {
-    var dateKey: String = ""
-    var face: Int = 1
-    var label: String = "" // snapshot of the bucket at roll time
-    var done: Bool = false
-    var order: Int = 0
-
-    init(dateKey: String, face: Int, label: String, order: Int) {
-        self.dateKey = dateKey
-        self.face = face
-        self.label = label
-        self.order = order
     }
 }
 
@@ -172,6 +99,17 @@ enum DateKey {
     }
 
     static var tomorrow: String { key(for: tomorrowDate) }
+
+    static func date(from key: String) -> Date? {
+        formatter.date(from: key)
+    }
+
+    /// The day after `key`, or nil when `key` does not parse.
+    static func next(after key: String) -> String? {
+        guard let date = date(from: key),
+              let next = Calendar.current.date(byAdding: .day, value: 1, to: date) else { return nil }
+        return self.key(for: next)
+    }
 }
 
 extension String {
