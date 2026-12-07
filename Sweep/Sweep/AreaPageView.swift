@@ -113,53 +113,33 @@ struct AreaPageView: View {
 
     // MARK: - Habit card (KTD3: plain List + both-edge swipeActions inside the paging TabView)
 
-    @State private var cardHeight: CGFloat = 60
-
     private var habitCard: some View {
         ZStack {
             RoundedRectangle(cornerRadius: Brand.Radius.lg)
                 .fill(.black)
                 .offset(x: 4, y: 4)
-            List {
-                Group {
-                    if !habits.isEmpty {
-                        pipsHeader
-                    }
-                    ForEach(Array(habits.enumerated()), id: \.element.id) { index, habit in
-                        HabitRow(
-                            habit: habit,
-                            day: habitDay(for: habit),
-                            planning: planning,
-                            accent: area.accent,
-                            showsTopLine: index > 0 || !habits.isEmpty,
-                            onToggle: { toggleDone(habit) },
-                            onNoteCommit: { note in setNote(note, for: habit) }
-                        )
-                    }
-                    if habits.count < 3 {
-                        addHabitRow
-                    }
+            VStack(spacing: 0) {
+                if !habits.isEmpty {
+                    pipsHeader
                 }
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-                .background(rowHeightReader)
+                ForEach(Array(habits.enumerated()), id: \.element.id) { index, habit in
+                    HabitRow(
+                        habit: habit,
+                        day: habitDay(for: habit),
+                        planning: planning,
+                        accent: area.accent,
+                        showsTopLine: index > 0 || !habits.isEmpty,
+                        onToggle: { toggleDone(habit) },
+                        onNoteCommit: { note in setNote(note, for: habit) }
+                    )
+                }
+                if habits.count < 3 {
+                    addHabitRow
+                }
             }
-            .listStyle(.plain)
-            .scrollDisabled(true)
-            .scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, 10)
-            .frame(height: cardHeight)
             .background(RoundedRectangle(cornerRadius: Brand.Radius.lg).fill(Brand.surface))
             .clipShape(RoundedRectangle(cornerRadius: Brand.Radius.lg))
             .overlay(RoundedRectangle(cornerRadius: Brand.Radius.lg).stroke(Brand.borderStrong, lineWidth: 1.5))
-        }
-        .onPreferenceChange(RowHeightKey.self) { cardHeight = max($0, 60) }
-    }
-
-    private var rowHeightReader: some View {
-        GeometryReader { proxy in
-            Color.clear.preference(key: RowHeightKey.self, value: proxy.size.height)
         }
     }
 
@@ -297,13 +277,6 @@ struct AreaPageView: View {
     }
 }
 
-private struct RowHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value += nextValue()
-    }
-}
-
 // MARK: - Habit row
 
 struct HabitRow: View {
@@ -315,81 +288,107 @@ struct HabitRow: View {
     let onToggle: () -> Void
     let onNoteCommit: (String) -> Void
 
-    @State private var isEditingNote = false
     @State private var noteDraft = ""
+    @State private var dragOffset: CGFloat = 0
     @FocusState private var noteFocused: Bool
 
     private var done: Bool { day?.done ?? false }
     private var note: String { day?.note ?? "" }
+
+    private let commitDistance: CGFloat = 90
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showsTopLine {
                 Rectangle().fill(Brand.border).frame(height: 1)
             }
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(habit.name)
-                        .font(Typo.title(16))
-                        .foregroundStyle(done ? Brand.textSecondary : Brand.text)
-                    noteLine
+            ZStack {
+                dragBackdrop
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(habit.name)
+                            .font(Typo.title(16))
+                            .foregroundStyle(done ? Brand.textSecondary : Brand.text)
+                        noteLine
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if !planning {
+                        checkbox
+                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if !planning {
-                    checkbox
+                .padding(.horizontal, 18)
+                .padding(.vertical, 13)
+                .frame(minHeight: 60)
+                .background {
+                    Rectangle().fill(Brand.surface)
+                    if done { Hatch(lineColor: Brand.ember.opacity(0.16)) }
                 }
+                .offset(x: dragOffset)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 13)
-            .frame(minHeight: 60)
-            .background {
-                if done { Hatch(lineColor: Brand.ember.opacity(0.16)) }
-            }
+            .clipped()
         }
         .contentShape(Rectangle())
-        // Swipe either direction completes / un-completes (R8) — same action on both
-        // edges, full swipe commits; absent entirely in planning mode (R9).
-        .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            if !planning {
-                swipeButton
+        // Swipe either direction completes / un-completes (R8). A plain gesture
+        // beats the pager's ancestor-level drag by depth, while the row's own
+        // buttons (checkbox, note) keep precedence for taps; high priority here
+        // would starve them.
+        .gesture(completionDrag, including: planning ? .subviews : .all)
+    }
+
+    // Same action both directions (R8): a drag past the threshold toggles done.
+    private var completionDrag: some Gesture {
+        DragGesture(minimumDistance: 25)
+            .onChanged { value in
+                guard !planning, !noteFocused else { return }
+                let h = value.translation.width
+                guard abs(h) > abs(value.translation.height) else { return }
+                dragOffset = max(min(h, 150), -150)
             }
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if !planning {
-                swipeButton
+            .onEnded { value in
+                let shouldToggle = !planning && !noteFocused
+                    && abs(value.translation.width) >= commitDistance
+                    && abs(value.translation.width) > abs(value.translation.height)
+                withAnimation(.spring(duration: 0.3)) { dragOffset = 0 }
+                if shouldToggle { onToggle() }
             }
+    }
+
+    private var dragBackdrop: some View {
+        let progress = min(abs(dragOffset) / commitDistance, 1)
+        return ZStack(alignment: dragOffset >= 0 ? .leading : .trailing) {
+            Rectangle()
+                .fill(done ? Brand.textMuted : Brand.ember)
+                .opacity(0.35 + 0.65 * progress)
+            Image(systemName: done ? "arrow.uturn.backward" : "checkmark")
+                .font(.system(size: 17, weight: .heavy))
+                .foregroundStyle(Brand.onAccent)
+                .scaleEffect(progress >= 1 ? 1.15 : 0.9)
+                .opacity(dragOffset == 0 ? 0 : 0.4 + 0.6 * progress)
+                .padding(.horizontal, 26)
+                .animation(.spring(duration: 0.2), value: progress >= 1)
         }
     }
 
-    private var swipeButton: some View {
-        Button(action: onToggle) {
-            Label(done ? "Undo" : "Done",
-                  systemImage: done ? "arrow.uturn.backward" : "checkmark")
-        }
-        .tint(done ? Brand.textMuted : Brand.ember)
-    }
-
-    @ViewBuilder
+    // A permanent TextField: a tap focuses it natively. A conditional
+    // button-to-field swap loses same-transaction focus and dead-ends editing.
     private var noteLine: some View {
-        if isEditingNote {
-            TextField("Add a note", text: $noteDraft, axis: .vertical)
-                .focused($noteFocused)
-                .font(Typo.hand(15))
-                .foregroundStyle(Brand.text)
-                .submitLabel(.done)
-                .onSubmit(commitNote)
-                .onChange(of: noteFocused) { _, focused in
-                    if !focused && isEditingNote { commitNote() }
-                }
-        } else {
-            Button(action: beginNoteEdit) {
-                Text(note.isEmpty ? "Add a note" : note)
-                    .font(Typo.hand(15))
-                    .foregroundStyle(note.isEmpty ? Brand.textMuted : (done ? Brand.textSecondary : Brand.text))
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.plain)
+        TextField(
+            "",
+            text: $noteDraft,
+            prompt: Text("Add a note").font(Typo.hand(15)).foregroundStyle(Brand.textMuted),
+            axis: .vertical
+        )
+        .focused($noteFocused)
+        .font(Typo.hand(15))
+        .foregroundStyle(done ? Brand.textSecondary : Brand.text)
+        .submitLabel(.done)
+        .onSubmit(commitNote)
+        .onChange(of: noteFocused) { _, focused in
+            if !focused { commitNote() }
+        }
+        .onAppear { noteDraft = note }
+        .onChange(of: note) { _, newValue in
+            if !noteFocused { noteDraft = newValue }
         }
     }
 
@@ -411,15 +410,8 @@ struct HabitRow: View {
         .accessibilityLabel(done ? "Mark \(habit.name) incomplete" : "Mark \(habit.name) complete")
     }
 
-    private func beginNoteEdit() {
-        noteDraft = note
-        isEditingNote = true
-        noteFocused = true
-    }
-
     private func commitNote() {
         onNoteCommit(noteDraft)
-        isEditingNote = false
         noteFocused = false
     }
 }

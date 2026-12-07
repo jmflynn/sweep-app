@@ -13,8 +13,6 @@ struct SweepApp: App {
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
-        UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(Brand.text)
-        UIPageControl.appearance().pageIndicatorTintColor = UIColor(Brand.text).withAlphaComponent(0.25)
     }
 
     var body: some Scene {

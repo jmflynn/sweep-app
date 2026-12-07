@@ -11,6 +11,7 @@ struct TodayView: View {
     @Query private var scores: [DayScore]
 
     @State private var selection = 0
+    @State private var pageDragOffset: CGFloat = 0
     @State private var showAreas = false
     @State private var editArea: Area?
     @State private var planningTomorrow = false
@@ -152,23 +153,72 @@ struct TodayView: View {
         planningTomorrow = planning
     }
 
+    // Custom pager (KTD3 arbitration): the native page TabView claims every
+    // horizontal drag before the rows' completion drag can run, in every
+    // configuration tried. With a plain HStack pager and a SwiftUI drag here,
+    // the rows' own drag sits deeper in the hierarchy and wins on rows; this
+    // one pages everywhere else.
     private var pager: some View {
-        TabView(selection: $selection) {
-            ForEach(Array(activeAreas.enumerated()), id: \.element.id) { index, area in
-                AreaPageView(
-                    area: area,
-                    dayKey: viewKey,
-                    planning: planningTomorrow,
-                    onEditArea: { editArea = area }
-                )
-                .id(area.id)
-                .tag(index)
+        GeometryReader { geo in
+            let width = geo.size.width
+            HStack(spacing: 0) {
+                ForEach(activeAreas, id: \.id) { area in
+                    AreaPageView(
+                        area: area,
+                        dayKey: viewKey,
+                        planning: planningTomorrow,
+                        onEditArea: { editArea = area }
+                    )
+                    .frame(width: width)
+                }
+            }
+            .offset(x: -CGFloat(selection) * width + pageDragOffset)
+            .gesture(pageDrag(width: width))
+        }
+        .clipped()
+        .overlay(alignment: .bottom) { pageDots }
+        .onChange(of: activeAreas.count) { _, count in
+            if selection >= count {
+                selection = max(0, count - 1)
             }
         }
-        .tabViewStyle(.page(indexDisplayMode: .always))
-        .onChange(of: activeAreas.count) { _, count in
-            if selection >= count { selection = max(0, count - 1) }
+    }
+
+    private func pageDrag(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onChanged { value in
+                let w = value.translation.width
+                guard abs(w) > abs(value.translation.height) else { return }
+                let atStart = selection == 0 && w > 0
+                let atEnd = selection == activeAreas.count - 1 && w < 0
+                pageDragOffset = (atStart || atEnd) ? w * 0.3 : w
+            }
+            .onEnded { value in
+                let w = value.translation.width
+                var newSelection = selection
+                if abs(w) > abs(value.translation.height), abs(w) > width * 0.22 {
+                    if w < 0 {
+                        newSelection = min(selection + 1, activeAreas.count - 1)
+                    } else {
+                        newSelection = max(selection - 1, 0)
+                    }
+                }
+                withAnimation(.spring(duration: 0.35)) {
+                    selection = newSelection
+                    pageDragOffset = 0
+                }
+            }
+    }
+
+    private var pageDots: some View {
+        HStack(spacing: 8) {
+            ForEach(activeAreas.indices, id: \.self) { index in
+                Circle()
+                    .fill(index == selection ? Brand.text : Brand.text.opacity(0.25))
+                    .frame(width: 7, height: 7)
+            }
         }
+        .padding(.bottom, 10)
     }
 
     private var emptyState: some View {
