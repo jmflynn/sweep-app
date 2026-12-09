@@ -51,19 +51,10 @@ struct AreaPageView: View {
             .padding(.horizontal, 20)
             .padding(.top, 22)
             .padding(.bottom, 56)
-            // Tapping anywhere non-interactive dismisses the keyboard; the
-            // page's controls (buttons, fields, toggle, chips) sit deeper in
-            // the hierarchy, so their taps win over this one.
             .contentShape(Rectangle())
             .onTapGesture { dismissKeyboard() }
         }
         .scrollIndicators(.hidden)
-    }
-
-    private func dismissKeyboard() {
-        UIApplication.shared.sendAction(
-            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
-        )
     }
 
     // MARK: - Context block
@@ -341,10 +332,6 @@ struct HabitRow: View {
             .clipped()
         }
         .contentShape(Rectangle())
-        // Swipe either direction completes / un-completes. Paging is
-        // arrow-driven, so no ancestor drag competes with this one; a plain
-        // gesture (not high priority) keeps taps working for the row's own
-        // controls (checkbox, note field).
         .gesture(completionDrag, including: planning ? .subviews : .all)
     }
 

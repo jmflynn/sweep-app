@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import UIKit
 
 struct TodayView: View {
     let dayKey: String
@@ -64,10 +63,8 @@ struct TodayView: View {
                 }
             }
             .padding(.bottom, Self.bottomBarHeight)
-            // The bar rides above the keyboard (standard toolbar behavior; a
-            // ZStack child cannot opt out of root-level keyboard avoidance).
-            // Its controls dismiss the keyboard before acting, so a page or
-            // day change can never strand an open keyboard mid-edit.
+            // The bar rides above the keyboard: a ZStack child cannot opt out
+            // of root-level keyboard avoidance.
             bottomBar
         }
         .background(Brand.bg.ignoresSafeArea())
@@ -163,18 +160,6 @@ struct TodayView: View {
         planningTomorrow = planning
     }
 
-    // Resigning first responder drops any focused note; the row's
-    // commit-on-focus-loss (and its dayKey flush) saves the draft.
-    private func dismissKeyboard() {
-        UIApplication.shared.sendAction(
-            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
-        )
-    }
-
-    // Offset pager with no gesture of its own: the bottom bar's arrows are the
-    // only page navigation, so the rows' swipe-to-complete drag has the whole
-    // row to itself. (The native page TabView was rejected in V2 for claiming
-    // every horizontal drag before the rows' drag could run.)
     private var pager: some View {
         GeometryReader { geo in
             let width = geo.size.width

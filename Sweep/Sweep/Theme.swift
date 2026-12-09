@@ -102,3 +102,11 @@ struct Hatch: View {
         .allowsHitTesting(false)
     }
 }
+
+// Resigning first responder drops any focused note field; HabitRow's
+// commit-on-focus-loss (and its dayKey flush) saves the draft.
+func dismissKeyboard() {
+    UIApplication.shared.sendAction(
+        #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
+    )
+}
