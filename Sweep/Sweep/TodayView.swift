@@ -11,9 +11,6 @@ struct TodayView: View {
     @Query private var scores: [DayScore]
 
     @State private var selection = 0
-    // @GestureState so a cancelled drag springs back instead of sticking.
-    @GestureState(resetTransaction: Transaction(animation: .spring(duration: 0.35)))
-    private var pageDragOffset: CGFloat = 0
     @State private var showAreas = false
     @State private var editArea: Area?
     @State private var planningTomorrow = false
@@ -51,16 +48,26 @@ struct TodayView: View {
         }
     }
 
+    private static let bottomBarHeight: CGFloat = 54
+
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            if areas.isEmpty {
-                emptyState
-            } else if activeAreas.isEmpty {
-                inactiveState
-            } else {
-                pager
+        ZStack(alignment: .bottom) {
+            VStack(spacing: 0) {
+                header
+                if areas.isEmpty {
+                    emptyState
+                } else if activeAreas.isEmpty {
+                    inactiveState
+                } else {
+                    pager
+                }
             }
+            .padding(.bottom, Self.bottomBarHeight)
+            // The bar sits beneath the keyboard, not above it: while a note is
+            // focused the keyboard covers these controls, so the page and day
+            // cannot change mid-edit and the layout above never compresses.
+            bottomBar
+                .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .background(Brand.bg.ignoresSafeArea())
         .sheet(isPresented: $showAreas) { AreasView() }
@@ -103,7 +110,6 @@ struct TodayView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Brand.text)
                 Spacer()
-                dayToggle
             }
             .monospacedDigit()
         }
@@ -155,11 +161,10 @@ struct TodayView: View {
         planningTomorrow = planning
     }
 
-    // Custom pager: the native page TabView claims every horizontal drag
-    // before the rows' completion drag can run, in every configuration tried.
-    // With a plain HStack pager and a SwiftUI drag here, the rows' own drag
-    // sits deeper in the hierarchy and wins on rows; this one pages
-    // everywhere else.
+    // Offset pager with no gesture of its own: the bottom bar's arrows are the
+    // only page navigation, so the rows' swipe-to-complete drag has the whole
+    // row to itself. (The native page TabView was rejected in V2 for claiming
+    // every horizontal drag before the rows' drag could run.)
     private var pager: some View {
         GeometryReader { geo in
             let width = geo.size.width
@@ -174,11 +179,9 @@ struct TodayView: View {
                     .frame(width: width)
                 }
             }
-            .offset(x: -CGFloat(selection) * width + pageDragOffset)
-            .gesture(pageDrag(width: width))
+            .offset(x: -CGFloat(selection) * width)
         }
         .clipped()
-        .overlay(alignment: .bottom) { pageDots }
         .onChange(of: activeAreas.count) { _, count in
             if selection >= count {
                 selection = max(0, count - 1)
@@ -186,29 +189,54 @@ struct TodayView: View {
         }
     }
 
-    private func pageDrag(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 20)
-            .updating($pageDragOffset) { value, offset, _ in
-                guard value.isHorizontal else { return }
-                let w = value.translation.width
-                let atStart = selection == 0 && w > 0
-                let atEnd = selection == activeAreas.count - 1 && w < 0
-                offset = (atStart || atEnd) ? w * 0.3 : w
-            }
-            .onEnded { value in
-                let w = value.translation.width
-                var newSelection = selection
-                if value.isHorizontal, abs(w) > width * 0.22 {
-                    if w < 0 {
-                        newSelection = min(selection + 1, activeAreas.count - 1)
-                    } else {
-                        newSelection = max(selection - 1, 0)
+    // MARK: - Bottom bar
+
+    private var bottomBar: some View {
+        HStack {
+            dayToggle
+            Spacer()
+            if !activeAreas.isEmpty {
+                HStack(spacing: 14) {
+                    arrowButton("chevron.left", label: "Previous area", disabled: selection == 0) {
+                        turnPage(by: -1)
+                    }
+                    pageDots
+                    arrowButton("chevron.right", label: "Next area", disabled: selection >= activeAreas.count - 1) {
+                        turnPage(by: 1)
                     }
                 }
-                withAnimation(.spring(duration: 0.35)) {
-                    selection = newSelection
-                }
             }
+        }
+        .padding(.horizontal, 20)
+        .frame(height: Self.bottomBarHeight)
+        .background(Brand.bg)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Brand.border).frame(height: 1)
+        }
+    }
+
+    private func arrowButton(_ systemName: String, label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Brand.text)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(Brand.surface))
+                .overlay(Circle().stroke(Brand.borderStrong, lineWidth: 1))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.35 : 1)
+        .accessibilityLabel(label)
+    }
+
+    private func turnPage(by delta: Int) {
+        let target = min(max(selection + delta, 0), activeAreas.count - 1)
+        withAnimation(.spring(duration: 0.35)) {
+            selection = target
+        }
     }
 
     private var pageDots: some View {
@@ -219,7 +247,6 @@ struct TodayView: View {
                     .frame(width: 7, height: 7)
             }
         }
-        .padding(.bottom, 10)
     }
 
     private var emptyState: some View {
