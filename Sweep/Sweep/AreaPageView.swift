@@ -51,8 +51,19 @@ struct AreaPageView: View {
             .padding(.horizontal, 20)
             .padding(.top, 22)
             .padding(.bottom, 56)
+            // Tapping anywhere non-interactive dismisses the keyboard; the
+            // page's controls (buttons, fields, toggle, chips) sit deeper in
+            // the hierarchy, so their taps win over this one.
+            .contentShape(Rectangle())
+            .onTapGesture { dismissKeyboard() }
         }
         .scrollIndicators(.hidden)
+    }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
+        )
     }
 
     // MARK: - Context block
@@ -326,10 +337,10 @@ struct HabitRow: View {
             .clipped()
         }
         .contentShape(Rectangle())
-        // Swipe either direction completes / un-completes. A plain gesture
-        // beats the pager's ancestor-level drag by depth, while the row's own
-        // buttons (checkbox, note) keep precedence for taps; high priority here
-        // would starve them.
+        // Swipe either direction completes / un-completes. Paging is
+        // arrow-driven, so no ancestor drag competes with this one; a plain
+        // gesture (not high priority) keeps taps working for the row's own
+        // controls (checkbox, note field).
         .gesture(completionDrag, including: planning ? .subviews : .all)
     }
 
@@ -379,6 +390,14 @@ struct HabitRow: View {
         .foregroundStyle(done ? Brand.textSecondary : Brand.text)
         .submitLabel(.done)
         .onSubmit(commitNote)
+        // With axis .vertical the return key inserts a newline and never
+        // fires onSubmit, so a newline is the "done" signal: replace it with
+        // a space, save, and dismiss.
+        .onChange(of: noteDraft) { _, newValue in
+            guard newValue.contains("\n") else { return }
+            noteDraft = newValue.replacingOccurrences(of: "\n", with: " ")
+            commitNote()
+        }
         .onChange(of: noteFocused) { _, focused in
             if !focused { commitNote() }
         }
