@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 struct TodayView: View {
     let dayKey: String
@@ -63,11 +64,11 @@ struct TodayView: View {
                 }
             }
             .padding(.bottom, Self.bottomBarHeight)
-            // The bar sits beneath the keyboard, not above it: while a note is
-            // focused the keyboard covers these controls, so the page and day
-            // cannot change mid-edit and the layout above never compresses.
+            // The bar rides above the keyboard (standard toolbar behavior; a
+            // ZStack child cannot opt out of root-level keyboard avoidance).
+            // Its controls dismiss the keyboard before acting, so a page or
+            // day change can never strand an open keyboard mid-edit.
             bottomBar
-                .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .background(Brand.bg.ignoresSafeArea())
         .sheet(isPresented: $showAreas) { AreasView() }
@@ -155,10 +156,19 @@ struct TodayView: View {
     }
 
     private func setPlanning(_ planning: Bool) {
+        dismissKeyboard()
         if planning {
             Planner.ensureDay(DateKey.tomorrow, context: context)
         }
         planningTomorrow = planning
+    }
+
+    // Resigning first responder drops any focused note; the row's
+    // commit-on-focus-loss (and its dayKey flush) saves the draft.
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
+        )
     }
 
     // Offset pager with no gesture of its own: the bottom bar's arrows are the
@@ -233,6 +243,7 @@ struct TodayView: View {
     }
 
     private func turnPage(by delta: Int) {
+        dismissKeyboard()
         let target = min(max(selection + delta, 0), activeAreas.count - 1)
         withAnimation(.spring(duration: 0.35)) {
             selection = target

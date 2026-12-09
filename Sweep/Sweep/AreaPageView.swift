@@ -75,17 +75,21 @@ struct AreaPageView: View {
                     .font(Typo.label(12))
                     .kerning(Typo.labelTracking)
                     .foregroundStyle(area.accent)
-                Button(action: onEditArea) {
-                    Text(area.bhag.trimmed.isEmpty
-                         ? "The big one. Where is this area headed?"
-                         : area.bhag)
-                        .font(Typo.heading(34))
-                        .foregroundStyle(area.bhag.trimmed.isEmpty ? Brand.textMuted : Brand.text)
-                        .multilineTextAlignment(.leading)
-                        .lineSpacing(-1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
+                // A tap gesture, not a Button: a Button fires on touch-up even
+                // after a long horizontal drag inside its bounds, so a leftover
+                // page-swipe across this full-width text would open the edit
+                // sheet. A TapGesture ignores drags.
+                Text(area.bhag.trimmed.isEmpty
+                     ? "The big one. Where is this area headed?"
+                     : area.bhag)
+                    .font(Typo.heading(34))
+                    .foregroundStyle(area.bhag.trimmed.isEmpty ? Brand.textMuted : Brand.text)
+                    .multilineTextAlignment(.leading)
+                    .lineSpacing(-1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onEditArea)
+                    .accessibilityAddTraits(.isButton)
             }
             ScrollView(.horizontal) {
                 HStack(spacing: 8) {
